@@ -1,0 +1,17 @@
+{
+  "name": "rlc-model",
+  "version": "2.0.0",
+  "description": "Revenue, P&L, unit-economics and cross-sell model for a QRPh-only revolving credit line",
+  "private": true,
+  "main": "src/model.js",
+  "scripts": {
+    "test": "node tests/audit.js && node tests/audit2.js",
+    "audit": "node tests/audit.js",
+    "audit:money": "node tests/audit2.js",
+    "regen": "node build/regen_reference.js",
+    "cockpit": "python3 build/assemble_cockpit.py",
+    "check": "python3 tests/check_consistency.py"
+  },
+  "engines": { "node": ">=16" },
+  "license": "UNLICENSED"
+}

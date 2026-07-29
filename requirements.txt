@@ -1,0 +1,6 @@
+# Python reference engine + Monte Carlo
+numpy>=1.24
+pandas>=2.0
+
+# Excel workbook builders (build/build_v2_p*.py)
+openpyxl>=3.1

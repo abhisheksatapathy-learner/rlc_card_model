@@ -1,0 +1,30 @@
+Copyright (c) 2026. All rights reserved.
+
+This repository contains proprietary financial modelling work, including commercially
+sensitive business assumptions (customer acquisition costs, credit loss rates, funnel
+conversion rates, portfolio economics and lifetime-value estimates).
+
+No permission is granted to use, copy, modify, merge, publish, distribute, sublicense or
+sell any part of this software or its contents without prior written permission from the
+copyright holder.
+
+-------------------------------------------------------------------------------
+NOTE TO MAINTAINER — replace this file before publishing.
+
+This is a deliberately conservative placeholder, not a considered licence choice. Pick the
+option that matches how this repository will actually be used:
+
+  * Private repository, internal use only
+        Keep this notice, and add the organisation as copyright holder.
+
+  * Shared with an employer or client
+        Confirm who owns the work product under your engagement terms before publishing.
+        Financial models built in the course of employment are frequently
+        employer-owned, and that ownership determines what the licence may say.
+
+  * Public / open source (framework only)
+        Do NOT publish the assumption values under an open licence without approval.
+        Release the engine and scaffolding, and replace the real parameters in
+        data/assumptions_v5.json and model.js DEFAULTS with illustrative dummy values.
+        MIT or Apache-2.0 would then be reasonable choices.
+-------------------------------------------------------------------------------

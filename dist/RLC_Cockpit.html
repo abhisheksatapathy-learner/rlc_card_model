@@ -1,0 +1,1392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>the bank RLC — Simulation Cockpit</title>
+<!-- self-contained: no external fonts/network -->
+<style>
+:root{--paper:#FAFAF7;--ink:#16261F;--mut:#6B7A74;--hair:#E3E5E0;--ok:#0E7A5F;--bad:#C43D2F;--warn:#C98A12;--card:#FFFFFF;}
+*{box-sizing:border-box;margin:0}
+body{background:var(--paper);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace}
+header{padding:18px 28px 10px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px}
+header h1{font-size:19px;font-weight:600;letter-spacing:.2px}
+header h1 span{color:var(--mut);font-weight:400}
+.scen{display:flex;gap:6px}
+.scen button{font:500 12px -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;padding:6px 12px;border:1px solid var(--hair);background:var(--card);border-radius:6px;cursor:pointer;color:var(--ink)}
+.scen button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+#verdict{position:sticky;top:0;z-index:9;background:var(--card);border-top:1px solid var(--hair);border-bottom:1px solid var(--hair);display:flex;flex-wrap:wrap;padding:10px 28px;gap:0 36px}
+.v{padding:4px 0}
+.v .l{font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:var(--mut)}
+.v .n{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace;font-size:26px;font-weight:600;line-height:1.15}
+.v .s{font-size:11px;color:var(--mut)}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+nav{display:flex;gap:2px;padding:12px 28px 0;border-bottom:1px solid var(--hair);flex-wrap:wrap}
+nav button{font:500 13px -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;padding:9px 16px;background:none;border:none;border-bottom:2px solid transparent;cursor:pointer;color:var(--mut)}
+nav button.on{color:var(--ink);border-bottom-color:var(--ink)}
+main{padding:22px 28px;max-width:1240px}
+.tab{display:none}.tab.on{display:block}
+h2{font-size:15px;font-weight:600;margin:2px 0 4px}
+.sub{color:var(--mut);font-size:13px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--hair);border-radius:10px;padding:16px 18px}
+.card h3{font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:var(--mut);font-weight:600;margin-bottom:10px}
+.row{display:flex;align-items:center;gap:10px;padding:5px 0}
+.row label{flex:1;font-size:13px}
+.row input[type=range]{flex:1.1;accent-color:var(--ok)}
+.row .val{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace;font-size:12.5px;width:86px;text-align:right;border:1px solid var(--hair);border-radius:5px;padding:3px 6px;background:var(--paper)}
+.irow{padding:6px 0;border-bottom:1px solid #F1F2ED}
+.irow:last-child{border-bottom:none}
+.irow .row{padding:2px 0}
+.help{font-size:11px;line-height:1.45;color:var(--mut);margin:2px 0 0 2px;max-width:520px}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{padding:5px 9px;text-align:right;border-bottom:1px solid var(--hair);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace;white-space:nowrap}
+th{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--mut)}
+td.l,th.l{text-align:left;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}
+tr.total td{font-weight:600;border-top:1.5px solid var(--ink)}
+tr.mutrow td{color:var(--mut);font-style:italic}
+.scroll{overflow-x:auto}
+svg text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}
+.note{font-size:12px;color:var(--mut);margin-top:10px;line-height:1.55}
+#mcbtn{font:600 13px -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background:var(--ink);color:#fff;border:none;border-radius:7px;padding:10px 18px;cursor:pointer}
+canvas{width:100%;height:auto;display:block}
+.big{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace;font-size:34px;font-weight:600}
+.seg{display:inline-flex;gap:2px;border:1px solid var(--hair);border-radius:8px;padding:2px;background:var(--card)}
+.seg button{font:500 12px -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;padding:6px 12px;border:none;background:none;border-radius:6px;cursor:pointer;color:var(--mut);white-space:nowrap}
+.seg button.on{background:var(--ink);color:#fff}
+#pnlTable td.l,#pnlTable th.l,#funPopTable td.l,#funPopTable th.l{white-space:normal;max-width:300px;vertical-align:top}
+.pnllab{font-size:12.5px}
+.pnlsub{font-size:10px;font-weight:400;color:var(--mut);line-height:1.35;margin-top:1px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;white-space:normal}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<script>
+/* Safety net: if anything fails to load/parse in this browser, show a visible message
+   instead of a blank page, so it can be screenshotted and diagnosed. */
+window.__cockpitError=function(msg){
+  try{
+    var host=document.body||document.documentElement;
+    var d=document.getElementById("__errbanner");
+    if(!d){d=document.createElement("div");d.id="__errbanner";
+      d.style.cssText="position:fixed;top:0;left:0;right:0;z-index:99999;background:#C43D2F;color:#fff;font:13px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;padding:12px 16px;box-shadow:0 2px 10px rgba(0,0,0,.25)";
+      host.insertBefore(d,host.firstChild);
+    }
+    d.textContent="This cockpit hit an error while loading in this browser ("+(navigator.userAgent||"")+"): "+msg+" — please screenshot this and send it to the team.";
+  }catch(e){}
+};
+window.addEventListener("error",function(e){window.__cockpitError((e&&e.message)||"script error");});
+window.addEventListener("unhandledrejection",function(e){window.__cockpitError("promise: "+((e&&e.reason&&e.reason.message)||(e&&e.reason)||"unknown"));});
+</script>
+<header>
+  <h1>Revolving Credit Line <span>— simulation cockpit · 36-month horizon · all figures ₱</span></h1>
+  <div class="scen" id="scen"></div>
+</header>
+<div id="verdict"></div>
+<nav id="nav"></nav>
+<main>
+  <div class="tab" id="tab-start">
+    <h2>Start here — how to use this cockpit</h2>
+    <div class="sub">A five-minute orientation. This is a live model: every number recalculates the moment you move a slider, so the fastest way to understand the product is to change something and watch what moves.</div>
+    <div class="card" style="border-left:3px solid var(--ok)">
+      <h3>What this is for</h3>
+      <div style="font-size:13.5px;line-height:1.65">This cockpit answers one question: <b>should the bank launch a QRPh-only revolving credit line, and on what terms?</b> It simulates the product month by month over three years — who signs up, how much they spend, who pays and who defaults, what it costs to run, and when it turns a profit. Crucially, it also values the product's real strategic prize: the pipeline of proven, pre-qualified customers it manufactures for the bank's premium card and lending business. Use it live in the discussion — change an assumption anyone questions and see the answer update instantly, rather than debating in the abstract.</div>
+    </div>
+    <div class="grid" style="margin-top:16px">
+      <div class="card">
+        <h3>How to use it — 3 steps</h3>
+        <div style="font-size:13px;line-height:1.7">
+        <b>1. Pick a scenario.</b> The buttons at the top right (Base, Upside, Adverse, Demand stress, Credit stress) load preset assumption bundles. Start with Base.<br>
+        <b>2. Move the levers.</b> On any tab, drag a slider — or open the <b>Inputs</b> tab for the full set, each with a plain-language note explaining what it does. The whole model re-derives live.<br>
+        <b>3. Read the verdict.</b> The strip pinned at the top always shows the headline answers — breakeven months, funding needed, profit, users — colour-coded green/red against the 24-month bar. Watch it as you experiment.</div>
+      </div>
+      <div class="card">
+        <h3>The one thing to remember</h3>
+        <div style="font-size:13px;line-height:1.7">This product is <b class="ok" style="font-weight:600">remarkably resistant to credit losses</b> — even tripling defaults keeps it viable, because the 8% fee absorbs a lot. But it is <b class="bad" style="font-weight:600">fragile to demand</b>: if customers won't transact at an 8% fee and usage comes in at half of plan, it never breaks even. So the real go/no-go question is not "what will losses be?" but <b>"will people pay 8%?"</b> — which only a pilot can answer. Try the <b>Demand stress</b> button to see this directly.</div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h3>What each tab does</h3>
+      <div id="startTabs" style="font-size:13px;line-height:1.5"></div>
+    </div>
+    <div class="grid" style="margin-top:16px">
+      <div class="card">
+        <h3>The most sensitive variables (in rough order)</h3>
+        <div id="startSensitive" style="font-size:13px;line-height:1.55"></div>
+      </div>
+      <div class="card">
+        <h3>How to read the results honestly</h3>
+        <div style="font-size:13px;line-height:1.7">
+        <b>Two accounting bases.</b> "Cash" counts losses as they happen; "statutory" (PFRS 9) books expected losses upfront — the view the CFO reports. Both appear; statutory is always the more conservative.<br>
+        <b>Scenarios vs Monte Carlo.</b> The scenario buttons test whether the <i>plan</i> is wrong (a different world). Monte Carlo tests <i>luck around</i> the plan (500 random futures). You need both.<br>
+        <b>Cross-sell value sits outside the P&L.</b> It's shown separately and deliberately haircut, because it depends on future conversion — it's upside, not baseline.</div>
+      </div>
+    </div>
+    <div class="note" style="margin-top:14px">All figures in Philippine Pesos over a 36-month horizon. This file is fully self-contained — it works offline, nothing to install. Ready? Open the <b>Dashboard</b> tab, then try a scenario button.</div>
+  </div>
+  <div class="tab" id="tab-inputs">
+    <h2>All model inputs</h2>
+    <div class="sub">One source of truth. Every control here drives every tab. Drag a slider or type a value — the whole cockpit recalculates instantly. Scenario buttons (top right) apply preset multiplier sets.</div>
+    <div class="grid" id="inputsGrid"></div>
+  </div>
+  <div class="tab" id="tab-dash">
+    <h2>Dashboard</h2>
+    <div class="sub">Cumulative net income on both accounting bases. The product must cross zero — cumulatively — inside 24 months.</div>
+    <div class="grid" style="grid-template-columns:2fr 1fr">
+      <div class="card"><h3>Cumulative income — operating &amp; net (₱m)</h3><div id="jcurve"></div></div>
+      <div class="card"><h3>Quick dials</h3><div id="quickDials"></div>
+        <div class="note">These are the four levers that move the verdict most. Full set on the Inputs tab.</div></div>
+    </div>
+    <div class="card" style="margin-top:16px"><h3>Monthly revenue vs total cost (₱m)</h3><div id="revcost"></div></div>
+  </div>
+  <div class="tab" id="tab-funnel">
+    <h2>Customer acquisition funnel</h2>
+    <div class="sub">Drag any stage's conversion rate and watch the cascade — and the cost per activated customer — respond.</div>
+    <div class="grid">
+      <div class="card"><h3>Own base — the bank's existing customers</h3><div id="funOwn"></div></div>
+      <div class="card"><h3>Open market — paid acquisition</h3><div id="funOm"></div></div>
+    </div>
+    <div class="card" style="margin-top:16px"><h3>Gross additions — new accounts activated per month, by channel</h3><div id="funRamp"></div>
+    <div class="note">The output of marketing and the funnel. Own base ramps first (months 1–6); open market launches month <span id="omStartLbl"></span> and builds slowly. Callouts every 6 months show that month's new activations — own · open.</div></div>
+    <div class="card" style="margin-top:16px"><h3>Net active (transacting) users — after churn, delinquency &amp; blocking</h3><div id="funNet"></div>
+    <div class="note">The live transacting base. The gap below the dashed line (cumulative gross activations) is everyone lost to voluntary churn, blocking, and charge-off — the impact of servicing and credit quality. Blocked users (delinquent, frozen, still on the books, not churning) are shown as a separate band; they are not counted as active. Callouts show net active · blocked.</div></div>
+    <div class="card scroll" style="margin-top:16px"><h3>Customer groups — year-end and quarter-end snapshots</h3><table id="funPopTable"></table>
+    <div class="note">Every figure is a point-in-time headcount at the close of that period, not a sum of activity during it — <b>unlike the P&amp;L table, quarters do NOT sum to the year here; Q4/Q8/Q12 instead equal Y1/Y2/Y3 exactly</b>, since both are the same month-end snapshot. <b>Gross = Total + Exited</b> in every column (verified to machine precision) — Total is Net + Blocked (still a customer, active or frozen); Exited is cumulative churn + charge-off (left for good). Transacting ⊆ Net ⊆ Total ⊆ Gross.</div></div>
+    <div class="card" style="margin-top:16px"><h3>What the funnel produces</h3><div id="funOut"></div>
+    <div class="note">The approval rate is the growth–risk coupling: cutting it lowers open-market losses but raises cost per activated customer mechanically — same marketing spend, fewer funded accounts. TransUnion is pulled on every application including declines, which is why bureau cost per activated customer is a multiple of the ₱60 pull price.</div></div>
+  </div>
+  <div class="tab" id="tab-ue">
+    <h2>Unit economics — per ₱100 billed</h2>
+    <div class="sub">Every revenue and cost item, itemized, at the reference month. This is the ledger behind the "loss buffer" argument.</div>
+    <div class="grid" style="grid-template-columns:1fr 1fr">
+      <div class="card"><h3>Itemized ledger <span class="mono" style="text-transform:none;letter-spacing:0">· month <input id="ueMonth" type="number" min="7" max="36" value="24" style="width:52px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace;border:1px solid var(--hair);border-radius:4px;padding:2px 4px"></span></h3>
+      <table id="ueTable"></table></div>
+      <div class="card"><h3>Waterfall</h3><div id="ueWater"></div>
+      <div class="note" id="ueNote"></div></div>
+    </div>
+  </div>
+  <div class="tab" id="tab-pnl">
+    <h2>P&amp;L — itemized, dual basis</h2>
+    <div class="sub">Annual totals, then quarters. Management basis books losses as cash charge-offs; statutory basis books PFRS 9 provisions upfront. Every line carries a plain-language note. Revenue is seasonal — billed volume is scaled by a 12-month calendar curve (holiday peak ≈1.28×, early-year trough ≈0.88×), so quarters don't split the annual total evenly.</div>
+    <div style="display:flex;align-items:center;gap:14px;margin-bottom:10px;flex-wrap:wrap">
+      <div class="seg" id="pnlModeSeg">
+        <button data-m="val" onclick="setPnlMode('val')">₱ millions</button>
+        <button data-m="pct" onclick="setPnlMode('pct')">Common-size · % of revenue</button>
+      </div>
+      <div class="note" id="pnlModeNote" style="margin:0"></div>
+    </div>
+    <div class="card scroll"><table id="pnlTable"></table></div>
+    <div class="card" style="margin-top:16px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px">
+        <h3 style="margin:0">Contribution bridge — revenue to net income</h3>
+        <div class="seg" id="pnlWYSeg">
+          <button data-y="0" onclick="setPnlWY(0)">Year 1</button>
+          <button data-y="1" onclick="setPnlWY(1)">Year 2</button>
+          <button data-y="2" onclick="setPnlWY(2)">Year 3</button>
+        </div>
+      </div>
+      <div id="pnlWater"></div>
+      <div class="note" id="pnlWaterNote"></div>
+    </div>
+  </div>
+  <div class="tab" id="tab-xsell">
+    <h2>Cross-sell — the feeder engine</h2>
+    <div class="sub">This product's strategic purpose: manufacture pre-qualified, behaviour-scored credit customers who graduate to the premium book. Below — the leads it generates, how many convert, and what that pipeline is worth.</div>
+    <div class="grid" style="grid-template-columns:2fr 1fr">
+      <div class="card"><h3>Cross-sell-ready leads &amp; premium conversions over 36 months</h3><div id="xsChart"></div></div>
+      <div class="card"><h3>Levers</h3><div id="xsDials"></div>
+        <div class="note">A "lead" is an account with 6+ months of clean, full-payment history — a warm, pre-scored prospect. Definitions and market basis on the Inputs tab.</div></div>
+    </div>
+    <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:16px">
+      <div class="card"><h3>Pipeline value</h3><table id="xsValue"></table></div>
+      <div class="card"><h3>Why this matters</h3><div id="xsNarrative" class="note" style="font-size:13px;line-height:1.6"></div></div>
+    </div>
+    <div class="card" style="margin-top:16px"><h3>Basis of the premium-cardholder LTV (how the ₱ figure is built)</h3>
+      <div id="xsLtvBasis"></div></div>
+  </div>
+  <div class="tab" id="tab-mc">
+    <h2>Monte Carlo — 500 simulated futures</h2>
+    <div class="sub">Each run perturbs credit losses (LogNormal σ 0.25), demand (persistent AR(1) shocks), payment behavior (±6% delinquency shift), and churn. The simulation explores uncertainty <em>around</em> the plan; the scenario buttons test whether the plan itself is wrong. Both are needed.</div>
+    <div style="display:flex;gap:14px;align-items:center;margin-bottom:14px">
+      <button id="mcbtn">Run 500 futures</button><div id="mcVerdict" class="mono" style="font-size:14px;color:var(--mut)">Press run — takes about a second.</div>
+    </div>
+    <div class="grid" style="grid-template-columns:2fr 1fr">
+      <div class="card">
+        <h3>Cumulative net income (cash) — uncertainty cone (₱m)</h3>
+        <canvas id="mcCanvas" width="760" height="300"></canvas>
+        <h3 style="margin-top:16px">Cumulative operating income (pre-tax) — uncertainty cone (₱m)</h3>
+        <canvas id="mcCanvasOp" width="760" height="300"></canvas>
+      </div>
+      <div class="card"><h3>Cumulative breakeven month (net cash)</h3><div id="mcHist"></div><div id="mcStats" class="note"></div></div>
+    </div>
+    <div class="card" style="margin-top:16px"><h3>What this run says</h3><div id="mcNarrative" class="note" style="font-size:13px;line-height:1.65">Press <b>Run 500 futures</b> to generate a plain-language read of the simulation.</div></div>
+  </div>
+  <div class="tab" id="tab-shock">
+    <h2>Timed shock — a crisis that arrives, bites, and passes</h2>
+    <div class="sub">Unlike the scenario buttons (which shift an assumption for the whole 36 months), this applies a shock that <b>starts at a chosen month, holds, then normalises back to base</b>. Four dials fire independently, so you can compose an idiosyncratic credit event or a full macro crisis. Everything here is measured <b>against the current base case</b> — the other tabs are unaffected.</div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
+      <div class="seg" id="shkPreset">
+        <button onclick="shkPreset('off')">Off</button>
+        <button onclick="shkPreset('credit')">Credit event</button>
+        <button onclick="shkPreset('macro')">Macro crisis</button>
+      </div>
+      <div class="note" style="margin:0">Presets set the dials below; adjust any of them freely.</div>
+    </div>
+    <div class="grid" id="shkControls"></div>
+    <div class="card" style="margin-top:16px">
+      <h3>Shock paths — what each dial does, month by month</h3>
+      <div id="shkPaths"></div>
+      <div class="note">The shaded band is the stress window. Loss is shown as the <b>terminal unit-loss level</b> (% of billed); the others are multipliers on their base value.</div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h3>Impact vs base case</h3>
+      <div id="shkKpis" class="grid" style="gap:10px"></div>
+      <div class="note" id="shkLag"></div>
+    </div>
+    <div class="grid" style="margin-top:16px">
+      <div class="card"><h3>Cumulative net income — base vs shocked</h3><div id="shkCumChart"></div></div>
+      <div class="card"><h3>Net active users — base vs shocked</h3><div id="shkActChart"></div></div>
+    </div>
+    <div class="card" style="margin-top:16px"><h3>What this shock says</h3><div id="shkNarrative" class="note" style="font-size:13px;line-height:1.65"></div></div>
+  </div>
+</main>
+<script>
+// RLC portfolio model — JS port of engine_v4 (portfolio-level, matches Excel Model tab logic)
+const CURVES = {"act": [0.8, 0.68, 0.62, 0.6, 0.58, 0.56, 0.5533, 0.5467, 0.54, 0.5333, 0.5267, 0.52, 0.5167, 0.5133, 0.51, 0.5067, 0.5033, 0.5, 0.4967, 0.4933, 0.49, 0.4867, 0.4833, 0.48, 0.4783, 0.4767, 0.475, 0.4733, 0.4717, 0.47, 0.4683, 0.4667, 0.465, 0.4633, 0.4617, 0.46], "bil": [0.45, 0.5, 0.55, 0.5667, 0.5833, 0.6, 0.6033, 0.6067, 0.61, 0.6133, 0.6167, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62], "mat": [0.55, 0.75, 0.95, 1.05, 1.125, 1.2, 1.183, 1.167, 1.15, 1.1, 1.05, 1.0, 0.992, 0.983, 0.975, 0.967, 0.958, 0.95, 0.945, 0.94, 0.935, 0.93, 0.925, 0.92, 0.918, 0.917, 0.915, 0.913, 0.912, 0.91, 0.908, 0.907, 0.905, 0.903, 0.902, 0.9], "cal": [0.85, 0.86, 0.87, 0.88, 0.89, 0.9, 0.917, 0.933, 0.95, 0.967, 0.983, 1.0, 1.008, 1.017, 1.025, 1.033, 1.042, 1.05, 1.058, 1.067, 1.075, 1.083, 1.092, 1.1, 1.103, 1.107, 1.11, 1.113, 1.117, 1.12, 1.125, 1.13, 1.135, 1.14, 1.145, 1.15], "sea": [0.88, 0.92, 0.97, 0.98, 1.02, 1.06, 0.98, 1.0, 1.02, 1.04, 1.1, 1.28]};
+
+const DEFAULTS = {
+  fee: 0.08, pen: 0.08, retro: 0.0, ichg: 0.001, floatm: 1.2, dst: 0.0075,
+  emiRate: 0.03, convFee: 0.05, t3: 0.45, plannedEmi: 0.10, dPl: 0.04, dCu: 0.12,
+  ulOwn: 0.025, ulOpen: 0.04,
+  phiC: 0.42, phiE: 0.18, hzC: 0.22, hzE: 0.09, rec: 0.08, recLag: 6,
+  baseOwn: 4000000, owApply: 0.18, owKyc: 0.92, owCredit: 0.50, owApprove: 0.82, owActivate: 0.86, hazOwn: 0.055, ownRampMonths: 6, cacOwn: 75,
+  baseOm: 8000000, omApply: 0.14, omKyc: 0.72, omCredit: 0.40, omApprove: 0.58, omActivate: 0.68, hazOm: 0.05, omStart: 6, omRampMonths: 12, costPerApp: 120, bureau: 60,
+  churn: 0.012, churnStart: 4, demand: 1.0,
+  limStart: 5000, limStep: 1.25, limElig: 0.50, limFreq: 3, limCap: 20000,
+  cof: 0.07, buf: 1.05,
+  svc: 22, txnCost: 3, txnPer: 4, collRate: 0.035, instapay: 9, kyc: 55,
+  fxStart: 4000000, fxEnd: 12000000, fxRamp: 24,
+  grt: 0.05, cit: 0.25,
+  fraudOwn: 0.001, fraudOm: 0.004,
+  eclDQ: [0.25, 0.45, 0.60, 0.75, 0.85, 0.92], eclEmi: 0.06, eclFloat: 0.01,
+  lossMult: 1.0,
+  // cross-sell (feeder economics)
+  premConv: 0.12, premLTV: 38000, premCACavoided: 3500, premDiscount: 0.15,
+};
+
+function emiSched(rate, tenor) {
+  const pay = rate / (1 - Math.pow(1 + rate, -tenor));
+  let bal = 1; const ints = [], prins = [];
+  for (let k = 0; k < 6; k++) {
+    if (k < tenor) { const i = bal * rate, p = pay - i; ints.push(i); prins.push(p); bal -= p; }
+    else { ints.push(0); prins.push(0); }
+  }
+  return { ints, prins };
+}
+
+// ---- TIMED SHOCK ------------------------------------------------------------
+// Generic shock intensity weight in [0,1] for month t:
+//   before start -> 0 | onset months ramp 0->1 | hold months at 1 | recov months decay 1->0 | after -> 0
+function shockW(t, start, onset, hold, recov) {
+  if (t < start) return 0;
+  const x = t - start;
+  if (x < onset) return (x + 1) / (onset + 1);
+  const y = x - onset;
+  if (y < hold) return 1;
+  const z = y - hold;
+  if (z < recov) return 1 - (z + 1) / recov;
+  return 0;
+}
+// Build the four per-month path arrays from a timed-shock config. Returns null when disabled,
+// so simulate() behaves EXACTLY as before when no timed shock is supplied.
+function buildTimed(cfg, T) {
+  if (!cfg) return null;
+  const w = (c) => { const a = new Array(T).fill(0); if (c && c.on) for (let t = 1; t <= T; t++) a[t - 1] = shockW(t, c.start, c.onset || 0, c.hold, c.recov); return a; };
+  const anyOn = ["credit", "demand", "orig", "cure"].some(k => cfg[k] && cfg[k].on);
+  if (!anyOn) return null;
+  const out = { wCredit: w(cfg.credit), wDemand: w(cfg.demand), wOrig: w(cfg.orig), wCure: w(cfg.cure),
+                creditOn: !!(cfg.credit && cfg.credit.on), peak: cfg.credit ? cfg.credit.peak : 0 };
+  out.demandMult = new Array(T).fill(1); out.origMult = new Array(T).fill(1); out.cureMult = new Array(T).fill(1);
+  for (let i = 0; i < T; i++) {
+    if (cfg.demand && cfg.demand.on) out.demandMult[i] = 1 + (cfg.demand.trough - 1) * out.wDemand[i];
+    if (cfg.orig && cfg.orig.on) {
+      const floor = cfg.orig.floor != null ? cfg.orig.floor : 0;
+      out.origMult[i] = 1 + (floor - 1) * out.wOrig[i];
+      // post-crisis approval tightening (default 1 = off): applies from shock start onward
+      const tg = cfg.orig.tighten != null ? cfg.orig.tighten : 1;
+      if (tg !== 1 && (i + 1) >= cfg.orig.start) out.origMult[i] *= tg;
+    }
+    if (cfg.cure && cfg.cure.on) out.cureMult[i] = 1 + (cfg.cure.floor - 1) * out.wCure[i];
+  }
+  return out;
+}
+
+function simulate(P, shocks) {
+  // shocks (optional): {lossMult, demandPath[36], dqShift, churnMult, timed:{credit,demand,orig,cure}}
+  const T = 36;
+  const sh = shocks || {};
+  const baseLossMult = (sh.lossMult || 1) * P.lossMult;
+  const TS = buildTimed(sh.timed, T);
+  const churn = P.churn * (sh.churnMult || 1);
+  const s3 = emiSched(P.emiRate, 3), s6 = emiSched(P.emiRate, 6);
+  const bInt = [], bPrin = [];
+  for (let k = 0; k < 6; k++) { bInt.push(P.t3 * s3.ints[k] + (1 - P.t3) * s6.ints[k]); bPrin.push(P.t3 * s3.prins[k] + (1 - P.t3) * s6.prins[k]); }
+
+  // originations — both channels: finite pool from six-stage funnel, worked through monthly
+  const poolOwn = P.baseOwn * P.owApply * P.owKyc * P.owCredit * P.owApprove * P.owActivate;
+  const poolOm  = P.baseOm  * P.omApply * P.omKyc * P.omCredit * P.omApprove * P.omActivate;
+  const own = [], om = [];
+  let remO = poolOwn, remM = poolOm;
+  for (let t = 1; t <= T; t++) {
+    const oM = TS ? TS.origMult[t - 1] : 1;   // timed origination pause / re-ramp
+    const rampO = Math.min(1, t / P.ownRampMonths);
+    const o = remO * P.hazOwn * rampO * oM; own.push(o); remO -= o;
+    if (t < P.omStart) { om.push(0); }
+    else {
+      const rampM = Math.min(1, (t - P.omStart + 1) / P.omRampMonths);
+      const m = remM * P.hazOm * rampM * oM; om.push(m); remM -= m;
+    }
+  }
+  const tot = own.map((o, i) => o + om[i]);
+  const ownShare = tot.map((d, i) => d > 0 ? own[i] / d : 1);
+
+  // limit ladder (two-segment with cap)
+  const ladder = [];
+  for (let age = 1; age <= T; age++) {
+    const n = Math.floor(age / P.limFreq);
+    ladder.push(P.limElig * Math.min(P.limCap, P.limStart * Math.pow(P.limStep, n)) + (1 - P.limElig) * P.limStart);
+  }
+
+  // per-activated costs derived from funnel stage rates
+  const cacOm = P.costPerApp / (P.omKyc * P.omCredit * P.omApprove * P.omActivate);
+  const appsOwn = 1 / (P.owKyc * P.owCredit * P.owApprove * P.owActivate);
+  const appsOm  = 1 / (P.omKyc * P.omCredit * P.omApprove * P.omActivate);
+  const bureauPerOwn = 1 / (P.owCredit * P.owApprove * P.owActivate);   // bureau pulled at credit-check entry (KYC-passed)
+  const bureauPerOm  = 1 / (P.omCredit * P.omApprove * P.omActivate);
+
+  const M = k => new Array(T).fill(0);
+  const out = { billed: M(), billedOm: M(), actives: M(), activesOm: M(), stmt: M(), lossP: M(), dqIn: M(),
+    dqTot: M(), co: M(), recov: M(), cureF: M(), cureE: M(), penPool: M(), penColl: M(),
+    emiOrig: M(), emiInt: M(), emiPrin: M(), emiDef: M(), emiOut: M(), floatA: M(), assets: M(),
+    revFee: M(), revConv: M(), revIchg: M(), revTot: M(), grt: M(), cof: M(), ncl: M(), fraud: M(),
+    cac: M(), bureauC: M(), kycC: M(), svcC: M(), txnC: M(), collC: M(), payC: M(), fxC: M(), opex: M(),
+    pretax: M(), ni: M(), cum: M(), ecl: M(), prov: M(), niStat: M(), cumStat: M(),
+    newAcc: tot.slice(), ownOrig: own, omOrig: om, profiles: M(), unitLoss: M(), cumOp: M(),
+    grossAdd: M(), netActive: M(), blockedAcct: M(), goodAcct: M(), cumGross: M(), netAdd: M(),
+    churnedCumAcct: M(), chargedOffCumAcct: M() };
+
+  // account-level state machine (counts): good-standing <-> blocked, exits = churn + charge-off
+  let goodAcct = 0; const blkAcct = [0, 0, 0, 0, 0, 0];
+  let churnedCum = 0, chargedOffCum = 0;
+
+  let dq = [0, 0, 0, 0, 0, 0], penPool = 0, emiOut = 0, eclPrev = 0;
+  const emiOrigNetHist = [], emiOrigHist = [], dBlendHist = [], coHist = [];
+  const fullpayShareByCohort = new Array(T).fill(0);
+
+  for (let t = 1; t <= T; t++) {
+    const demandT = (sh.demandPath ? sh.demandPath[t - 1] : 1) * P.demand * (TS ? TS.demandMult[t - 1] : 1);
+    let billed = 0, billedOm = 0, actives = 0, activesOm = 0, lossP0 = 0, openSurv = 0;
+    for (let v = 1; v <= t; v++) {
+      const age = t - v + 1;
+      const surv = Math.pow(1 - churn, Math.max(0, age - P.churnStart));
+      const act = tot[v - 1] * surv * CURVES.act[age - 1];
+      const b = act * CURVES.bil[age - 1] * ladder[age - 1] * CURVES.sea[(t - 1) % 12] * demandT;
+      const ulC0 = (ownShare[v - 1] * P.ulOwn + (1 - ownShare[v - 1]) * P.ulOpen) * CURVES.mat[age - 1] * CURVES.cal[t - 1];
+      billed += b; actives += act; lossP0 += b * ulC0; openSurv += tot[v - 1] * surv;
+      billedOm += b * (1 - ownShare[v - 1]); activesOm += act * (1 - ownShare[v - 1]);
+    }
+    // Time-varying loss multiplier. Unit loss scales LINEARLY with the multiplier (billing side is
+    // independent of losses), so a target LEVEL can be hit exactly in one pass: mult = level / ul0.
+    const ul0 = billed > 0 ? lossP0 / billed : 0;
+    let lossMultT = baseLossMult;
+    if (TS && TS.creditOn && TS.wCredit[t - 1] > 0 && ul0 > 0) {
+      const baseLevel = ul0 * baseLossMult;
+      const level = baseLevel + (TS.peak - baseLevel) * TS.wCredit[t - 1];
+      lossMultT = level / ul0;
+    }
+    const lossP = lossP0 * lossMultT;
+    const actShare = openSurv > 0 ? actives / openSurv : 0;   // account-weighted transacting share
+    const stmt = billed * (1 + P.fee);
+    let dqIn = lossP * (1 + P.fee) / ((1 - P.phiC - P.phiE) + P.phiE * P.dCu);
+    dqIn = Math.max(0, dqIn * (1 + (sh.dqShift || 0)));
+
+    // Cure hazards, time-varying under the timed shock. Suppressing cures IS the mechanism by which
+    // blocked customers exit permanently: fewer recover, the rest age through to charge-off.
+    // Applied identically to the money buckets and the account buckets so the two stay in sync.
+    const hzCt = P.hzC * (TS ? TS.cureMult[t - 1] : 1);
+    const hzEt = P.hzE * (TS ? TS.cureMult[t - 1] : 1);
+
+    // delinquency aging
+    const dqPrevTot = dq.reduce((a, b) => a + b, 0);
+    const co = dq[5] * (1 - hzCt - hzEt);
+    const cureF = dqPrevTot * hzCt, cureE = dqPrevTot * hzEt;
+    const nd = [dqIn, 0, 0, 0, 0, 0];
+    for (let k = 5; k >= 1; k--) nd[k] = dq[k - 1] * (1 - hzCt - hzEt);
+    dq = nd;
+    const penColl = penPool * hzCt;
+    penPool = penPool * (1 - hzCt - hzEt) + dq.reduce((a, b) => a + b, 0) * P.pen + dqIn * P.pen * P.retro;
+    coHist.push(co);
+    const recov = t > P.recLag ? coHist[t - 1 - P.recLag] * P.rec : 0;
+
+    // EMI
+    const planned = (stmt - dqIn) * P.plannedEmi;
+    const emiOrig = (planned + cureE) * (1 + P.convFee);
+    const dBlend = (planned + cureE) > 0 ? (P.dPl * planned + P.dCu * cureE) / (planned + cureE) : P.dPl;
+    emiOrigHist.push(emiOrig); dBlendHist.push(dBlend); emiOrigNetHist.push(emiOrig * (1 - dBlend));
+    let emiInt = 0, emiPrin = 0;
+    for (let k = 1; k <= 6; k++) if (t - k >= 1) { emiInt += emiOrigNetHist[t - 1 - k] * bInt[k - 1]; emiPrin += emiOrigNetHist[t - 1 - k] * bPrin[k - 1]; }
+    let emiDef = 0;
+    if (t - 2 >= 1) emiDef += P.t3 * emiOrigHist[t - 3] * dBlendHist[t - 3];
+    if (t - 3 >= 1) emiDef += (1 - P.t3) * emiOrigHist[t - 4] * dBlendHist[t - 4];
+    emiOut = Math.max(0, emiOut + emiOrig - emiPrin - emiDef);
+
+    // revenue
+    const revFee = (stmt - dqIn) / (1 + P.fee) * P.fee + cureF / (1 + P.fee) * P.fee;
+    const revConv = (planned + cureE) * P.convFee;
+    const revIchg = billed * P.ichg;
+    const revTot = revFee + revConv + revIchg + emiInt + penColl;
+
+    // assets & costs
+    const floatA = stmt * P.floatm;
+    const dqTot = dq.reduce((a, b) => a + b, 0);
+    const assets = floatA + dqTot + emiOut;
+    const cof = assets * P.buf * P.cof / 12;
+    const ncl = co - recov + emiDef;
+    const fraud = (billed - billedOm) * P.fraudOwn + billedOm * P.fraudOm;
+    const cac = own[t - 1] * P.cacOwn + om[t - 1] * cacOm;
+    const bureauC = own[t - 1] * bureauPerOwn * P.bureau + om[t - 1] * bureauPerOm * P.bureau;
+    const kycC = tot[t - 1] * P.kyc;
+    const svcC = actives * P.svc, txnC = actives * P.txnPer * P.txnCost;
+    const collC = dqTot * P.collRate, payC = activesOm * P.instapay;
+    const fxC = P.fxStart + (P.fxEnd - P.fxStart) * Math.min((t - 1) / P.fxRamp, 1);
+    const opex = cac + bureauC + kycC + svcC + txnC + collC + payC + fxC;
+    const grt = revTot * P.grt;
+    const pretax = revTot - grt - cof - ncl - fraud - opex;
+    const ni = pretax - Math.max(pretax, 0) * P.cit;
+    const ecl = dq.reduce((a, b, k) => a + b * P.eclDQ[k], 0) + emiOut * P.eclEmi + floatA * P.eclFloat;
+    const prov = ncl + ecl - eclPrev; eclPrev = ecl;
+    const ptS = revTot - grt - cof - prov - fraud - opex;
+    const niStat = ptS - Math.max(ptS, 0) * P.cit;
+
+    const i = t - 1;
+
+    // ---- account-level net-active state machine ----
+    // delinquency inflow rate per transacting account = share of statement volume going delinquent
+    const pdqAcct = stmt > 0 ? dqIn / stmt : 0;
+    const transactingPre = goodAcct * actShare;              // transacting good-standing accounts (billing)
+    const inflowAcct = transactingPre * pdqAcct;             // accounts that miss payment this month -> blocked
+    const blkPrev = blkAcct.reduce((a, b) => a + b, 0);
+    const curesAcct = blkPrev * hzCt;                        // blocked -> good standing (cured)
+    const emiResAcct = blkPrev * hzEt;                       // blocked -> good standing (resolved via EMI)
+    const coAcct = blkAcct[5] * (1 - hzCt - hzEt);           // final bucket residual -> charge-off (exit)
+    for (let k = 5; k >= 1; k--) blkAcct[k] = blkAcct[k - 1] * (1 - hzCt - hzEt);
+    blkAcct[0] = inflowAcct;
+    const churnOutAcct = t > P.churnStart ? goodAcct * churn : 0;   // churn on good-standing only, not blocked
+    goodAcct = Math.max(0, goodAcct + tot[i] - churnOutAcct - inflowAcct + curesAcct + emiResAcct);
+    churnedCum += churnOutAcct; chargedOffCum += coAcct;
+    const blocked = blkAcct.reduce((a, b) => a + b, 0);
+    const netActive = goodAcct * actShare;                   // net active = transacting good-standing users
+
+    out.grossAdd[i] = tot[i];
+    out.cumGross[i] = (i ? out.cumGross[i - 1] : 0) + tot[i];
+    out.netActive[i] = netActive;
+    out.blockedAcct[i] = blocked;
+    out.goodAcct[i] = goodAcct;
+    out.churnedCumAcct[i] = churnedCum;
+    out.chargedOffCumAcct[i] = chargedOffCum;
+    out.netAdd[i] = netActive - (i ? out.netActive[i - 1] : 0);
+
+    Object.assign(out, {});
+    out.billed[i] = billed; out.billedOm[i] = billedOm; out.actives[i] = actives; out.activesOm[i] = activesOm;
+    out.stmt[i] = stmt; out.lossP[i] = lossP; out.dqIn[i] = dqIn; out.dqTot[i] = dqTot;
+    out.co[i] = co; out.recov[i] = recov; out.cureF[i] = cureF; out.cureE[i] = cureE;
+    out.penPool[i] = penPool; out.penColl[i] = penColl;
+    out.emiOrig[i] = emiOrig; out.emiInt[i] = emiInt; out.emiPrin[i] = emiPrin; out.emiDef[i] = emiDef; out.emiOut[i] = emiOut;
+    out.floatA[i] = floatA; out.assets[i] = assets;
+    out.revFee[i] = revFee; out.revConv[i] = revConv; out.revIchg[i] = revIchg; out.revTot[i] = revTot;
+    out.grt[i] = grt; out.cof[i] = cof; out.ncl[i] = ncl; out.fraud[i] = fraud;
+    out.cac[i] = cac; out.bureauC[i] = bureauC; out.kycC[i] = kycC; out.svcC[i] = svcC; out.txnC[i] = txnC;
+    out.collC[i] = collC; out.payC[i] = payC; out.fxC[i] = fxC; out.opex[i] = opex;
+    out.pretax[i] = pretax; out.ni[i] = ni; out.cum[i] = (i ? out.cum[i - 1] : 0) + ni;
+    out.cumOp[i] = (i ? out.cumOp[i - 1] : 0) + pretax;
+    out.ecl[i] = ecl; out.prov[i] = prov; out.niStat[i] = niStat; out.cumStat[i] = (i ? out.cumStat[i - 1] : 0) + niStat;
+    out.unitLoss[i] = billed > 0 ? lossP / billed : 0;
+    // cross-sell-ready: accounts aged >=6, weighted by full-pay share of statements
+    fullpayShareByCohort[t - 1] = stmt > 0 ? (stmt - dqIn - planned) / stmt : 0;
+    let prof = 0;
+    for (let v = 1; v <= t - 6; v++) prof += tot[v - 1] * Math.pow(1 - churn, Math.max(0, t - v + 1 - P.churnStart)) * fullpayShareByCohort[v - 1];
+    out.profiles[i] = prof;
+  }
+
+  const beIdx = arr => { for (let i = 0; i < T; i++) if (arr[i] > 0) return i + 1; return null; };
+  // Sustained crossing: the month after which cumulative profit stays positive for the rest of the
+  // horizon. Under a timed shock cumulative NI can cross, fall back below zero, then recover — so the
+  // first crossing alone is misleading.
+  const beSust = arr => { for (let i = T - 1; i >= 0; i--) { if (arr[i] <= 0) return (i + 2 <= T) ? i + 2 : null; } return 1; };
+  out.beCash = beIdx(out.cum); out.beStat = beIdx(out.cumStat); out.beOp = beIdx(out.cumOp);
+  out.beCashSust = beSust(out.cum); out.beStatSust = beSust(out.cumStat); out.beOpSust = beSust(out.cumOp);
+  if (TS) { out.shkCredit = TS.wCredit; out.shkDemandMult = TS.demandMult; out.shkOrigMult = TS.origMult; out.shkCureMult = TS.cureMult; }
+  out.peakDD = Math.min(...out.cum); out.peakDDStat = Math.min(...out.cumStat);
+  out.cacOm = cacOm; out.appsOwn = appsOwn; out.appsOm = appsOm;
+  out.poolOwn = poolOwn; out.poolOm = poolOm; out.bureauPerOwn = bureauPerOwn; out.bureauPerOm = bureauPerOm;
+  return out;
+}
+
+// Monte Carlo
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function gauss(rng) { let u = 0, v = 0; while (u === 0) u = rng(); while (v === 0) v = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+function monteCarlo(P, n, seed) {
+  const rng = mulberry32(seed || 42), runs = [];
+  for (let s = 0; s < n; s++) {
+    const demandPath = []; let x = 0;
+    for (let t = 0; t < 36; t++) { x = 0.6 * x + gauss(rng) * 0.05; demandPath.push(Math.min(1.3, Math.max(0.7, 1 + x))); }
+    const shocks = { lossMult: Math.exp(gauss(rng) * 0.25), demandPath, dqShift: gauss(rng) * 0.06, churnMult: Math.exp(gauss(rng) * 0.15) };
+    runs.push(simulate(P, shocks));
+  }
+  return runs;
+}
+
+if (typeof module !== "undefined") module.exports = { simulate, monteCarlo, DEFAULTS, CURVES };
+
+</script>
+<script>
+const P = Object.assign({}, DEFAULTS);
+let R = simulate(P);
+let mcRuns = null;
+const fmt = (x,d=0)=>x==null?"—":x.toLocaleString("en-PH",{maximumFractionDigits:d,minimumFractionDigits:d});
+const fm = x=>fmt(x/1e6,1);
+const el = id=>document.getElementById(id);
+
+const SCHEMA = [
+ ["Pricing", [
+  ["fee","Processing fee per cycle",0.02,0.12,0.005,"%","Charged on total credit used each billing cycle. The primary revenue engine — earned upfront on every peso billed, whether the customer pays in full or revolves. Base 8%."],
+  ["pen","Penalty rate / month",0.02,0.12,0.005,"%","Applied to overdue balance after the 10-day grace lapses. Recognized as income only when actually collected (on cures), never accrued on charge-offs."],
+  ["retro","Retroactive catch-up months (0 = forward)",0,1.5,0.05,"x","0 = penalty runs forward from due date only. Set ~1.15 to model Salmon-style retroactive accrual back to each transaction date, adding ~1 month of penalty on every delinquent peso."],
+  ["ichg","Issuer share of QRPh MDR (memo)",0,0.01,0.0005,"%","the bank's issuer share of the QRPh merchant fee on customer spend. QRPh is a low-cost BSP rail, so this is deliberately set to a conservative 0.1% floor — a small, transparent line the product does not rely on. No comparator monetizes this materially. The repayment-side QRPh/InstaPay fee is a separate cost (see payment processing)."],
+  ["floatm","Float months funded",0.8,1.6,0.05,"x","Average months of statement balance the bank funds before repayment. Drives the float portion of funded assets = statement × this."]]],
+ ["EMI conversion", [
+  ["emiRate","EMI rate / month (reducing)",0.01,0.05,0.0025,"%","Monthly interest on the declining balance when a customer terms-out their statement into 3- or 6-month installments. Base 3%."],
+  ["convFee","Conversion fee (financed)",0,0.1,0.005,"%","One-off fee on conversion, added to EMI principal (financed, not paid upfront) so it also earns interest. Base 5%."],
+  ["t3","3-month tenor share",0,1,0.05,"%","Split of conversions taking 3-month vs 6-month terms. 6-month share = 1 − this. Affects interest earned and default timing."],
+  ["plannedEmi","Planned-EMI share of good statements",0,0.3,0.01,"%","Share of non-delinquent statement volume the customer proactively splits into EMIs ('bill too big') at statement time."],
+  ["dPl","Default rate — planned EMIs",0,0.2,0.005,"%","Fraction of planned-EMI principal eventually lost. Lower than cure-path — these are healthier customers choosing to split."],
+  ["dCu","Default rate — cure-path EMIs",0,0.4,0.005,"%","Fraction lost on EMIs originated as a collections cure. Adversely selected (these customers already missed a payment), so 2–3× planned."]]],
+ ["Credit loss dial", [
+  ["ulOwn","Unit loss — own base",0.005,0.05,0.001,"%","Share of own-base billed volume ultimately charged off (the CEO's loss definition). Lower — these are the bank's known deposit customers."],
+  ["ulOpen","Unit loss — open market",0.01,0.08,0.001,"%","Same for paid-acquisition customers. Higher — thinner files, adverse selection. Blended book loss drifts toward this as open market scales."],
+  ["lossMult","Loss multiplier (stress)",0.5,3,0.05,"x","Scales both unit-loss dials together. 1.0 = plan; 1.75 = credit-stress scenario; 3.0 = severe. Multiplies every cohort and month."]]],
+ ["Delinquency resolution", [
+  ["phiC","Terminal share curing (full pay)",0.1,0.7,0.01,"%","Of every peso that goes delinquent, the fraction that eventually cures via full payment. The three terminal shares (this + EMI + charge-off) sum to 1."],
+  ["phiE","Terminal share curing via EMI",0,0.4,0.01,"%","Fraction of delinquent balance rescued by converting to an installment plan — the main collections pressure-valve."],
+  ["hzC","Monthly cure hazard",0.05,0.5,0.01,"%","Probability per month that a delinquent account cures. Higher = faster resolution, less time accruing in the aging buckets."],
+  ["hzE","Monthly EMI-conversion hazard",0,0.3,0.01,"%","Probability per month a delinquent account is converted to EMI rather than curing or aging further."],
+  ["rec","Recovery rate on charge-offs",0,0.3,0.01,"%","Cents-on-the-peso eventually recovered on written-off accounts, arriving after the recovery lag. Digital unsecured deep-market ≈ 8%."]]],
+ ["Funnel — own base (the bank's existing customers)", [
+  ["baseOwn","Total available base",1e6,6e6,1e5,"n","the bank's reachable existing-customer base fed into the credit funnel. Illustrative 4,000,000. Lifetime activated pool = base × the five stage rates below."],
+  ["owApply","Base → applied",0.02,0.6,0.01,"%","Share of the base that applies for the line. Higher than open market — these are engaged customers seeing an in-app pre-offer."],
+  ["owKyc","Applied → KYC passed",0.3,1,0.01,"%","Identity verification pass rate. High for own base — the bank already holds verified KYC on these customers."],
+  ["owCredit","KYC passed → credit check passed",0.3,1,0.01,"%","Pass rate at the TransUnion credit check. The bureau is pulled on everyone entering this stage (all KYC-passed applicants)."],
+  ["owApprove","Credit check passed → approved",0.3,1,0.01,"%","Final underwriting approval among those who cleared the bureau check."],
+  ["owActivate","Approved → activated",0.3,1,0.01,"%","Approved customers who make a first transaction. Applications per activated = 1 ÷ (KYC × credit × approve × activate)."],
+  ["hazOwn","Monthly take-up of remaining pool",0.01,0.15,0.0025,"%","How fast the activated pool converts each month — this fraction of the not-yet-activated pool activates. Higher = faster ramp."],
+  ["ownRampMonths","Ramp-up months (M1 → full take-up)",1,12,1,"n","Months over which own-base acquisition builds to full speed. Activations rise over this period, then taper as the pool depletes. Base 6 — own base ramps first, M1–M6."],
+  ["cacOwn","Marketing cost per activated (₱)",0,500,5,"n","Near-zero for own base — in-app messaging, small activation incentive. Base ₱75."]]],
+ ["Funnel — open market (paid acquisition)", [
+  ["baseOm","Total available base",1e6,10e6,1e5,"n","Reachable open-market addressable audience. Illustrative 4,000,000. Same six-stage flow as own base — lifetime activated pool = base × the five stage rates."],
+  ["omApply","Base → applied",0.02,0.5,0.01,"%","Share of the reached audience that applies. Lower than own base — cold acquisition. This and the base size are the main levers on open-market scale."],
+  ["omKyc","Applied → KYC passed",0.2,0.95,0.01,"%","Identity/liveness verification pass rate. Lower than own base — no pre-existing KYC, more drop-off and failures."],
+  ["omCredit","KYC passed → credit check passed",0.2,0.95,0.01,"%","Bureau-check pass rate. TransUnion pulled on all KYC-passed applicants entering this stage → bureau cost per activated = 1 ÷ (credit × approve × activate) × pull price."],
+  ["omApprove","Credit check passed → approved",0.1,0.9,0.01,"%","Underwriting approval rate — the credit-policy lever. Lower = fewer, safer customers but higher cost per activated (same spend, fewer funded)."],
+  ["omActivate","Approved → activated",0.3,0.95,0.01,"%","Approved open-market customers who transact."],
+  ["hazOm","Monthly take-up of remaining pool",0.01,0.2,0.0025,"%","Speed the open-market pool converts each month once ramped."],
+  ["omStart","Launch month",3,24,1,"n","Month open-market acquisition begins. Base M6 — own base ramps alone for the first six months, then open market starts."],
+  ["omRampMonths","Ramp-up months after launch",1,18,1,"n","Months over which open-market acquisition builds to full speed after launch. Base 12 — a slow, deliberate ramp so underwriting can be tuned on real data."],
+  ["costPerApp","Marketing cost per application (₱)",0,400,10,"n","Paid marketing cost to generate one application. CAC per activated = this ÷ (KYC × credit × approve × activate)."],
+  ["bureau","TransUnion per credit check (₱)",0,300,10,"n","Charged on every credit check, including those later declined. Base ₱60."]]],
+ ["Usage, limits & retention", [
+  ["demand","Demand multiplier",0.3,1.3,0.05,"x","Scales billed volume per active customer up/down — the demand-elasticity lever. The product's single biggest risk: at 0.5 it never breaks even."],
+  ["churn","Voluntary churn / month",0,0.05,0.001,"%","Monthly rate accounts go dormant/close (after an initial grace-in period). Compounds over account age, thinning mature cohorts."],
+  ["limStart","Starting limit (₱)",1000,20000,500,"n","Initial credit line at activation. Base ₱5,000."],
+  ["limStep","CLI step per quarterly review",1,1.6,0.05,"x","Limit-increase multiplier applied to eligible customers each quarterly review. Base 1.25× per review, compounding to the cap."],
+  ["limElig","CLI eligibility share",0,1,0.05,"%","Share of customers eligible for the increase each review (on-time payers). Average limit = elig × laddered + (1−elig) × starting."],
+  ["limCap","Maximum limit (₱)",5000,100000,1000,"n","Hard ceiling on any line. Base ₱20,000 — binds for eligible customers from ~M21, plateauing the book's average limit."]]],
+ ["Variable & direct costs", [
+  ["cof","Cost of funds (annual)",0.03,0.12,0.0025,"%","Annual funding rate on receivables (float + delinquent + EMI book), ÷12 monthly, × liquidity buffer. the bank ≈ 7%."],
+  ["svc","Servicing / active / month (₱)",0,80,1,"n","Per-active-account cost of running the line each month (platform, support, statementing)."],
+  ["txnCost","Cost per transaction (₱)",0,10,0.5,"n","Switch/processing cost per QRPh transaction. Monthly cost = actives × transactions-each × this."],
+  ["txnPer","Transactions / active / month",1,10,0.5,"n","Average transactions per active customer per month — the multiplier on cost per transaction."],
+  ["collRate","Collections % of delinquent",0,0.1,0.0025,"%","Collections cost as a share of the delinquent balance each month (agency/in-house blended)."],
+  ["instapay","Payment processing / open-mkt active (₱)",0,30,1,"n","Repayment cost per open-market active — they pay via InstaPay/OTC. Own-base repay by auto-debit at ~zero (structural advantage)."],
+  ["kyc","Onboarding & KYC per account (₱)",0,200,5,"n","One-off onboarding + KYC cost at activation, all channels."],
+  ["fraudOwn","Fraud % of billed — own",0,0.01,0.0005,"%","First-party/synthetic-ID fraud loss on own-base billed volume. Kept separate from credit losses (it's an operational, not credit, problem)."],
+  ["fraudOm","Fraud % of billed — open",0,0.02,0.0005,"%","Same for open market — higher, and worst in the early acquisition months."]]],
+ ["Fixed opex (memo — secondary lever)", [
+  ["fxStart","Fixed / month at launch (₱)",1e6,15e6,5e5,"n","Fixed operating cost (team, tech, overhead) at launch, before the book scales."],
+  ["fxEnd","Fixed / month at scale (₱)",5e6,40e6,1e6,"n","Fixed cost once fully scaled. Ramps linearly from launch value over the ramp months."],
+  ["fxRamp","Ramp months",6,36,1,"n","Months over which fixed opex grows from the launch to the scale level."]]],
+ ["Cross-sell (premium conversion)", [
+  ["premConv","Premium card conversion rate",0,0.4,0.01,"%","Share of cross-sell-ready leads (12+ months proven repayment) that eventually convert to a premium credit card. Base 12% — conservative for a warm, pre-qualified, behaviour-scored base vs ~2-4% cold-market card conversion."],
+  ["premLTV","Premium cardholder lifetime value (₱)",5000,80000,1000,"n","Market-linked. Built from BSP FY2025 data: ~₱80k avg card receivable, up to 24%/yr interest (BSP cap 2%/mo), premium annual fees ₱4-6k, and interchange on ₱250-400k annual spend -> ~₱8-14k annual contribution over ~5 yrs, discounted. Editable."],
+  ["premCACavoided","Acquisition cost avoided per convert (₱)",0,10000,250,"n","What the bank would otherwise pay to acquire a qualified premium prospect in the open market (~₱2-5k incl. incentives). Here these leads are generated as a byproduct — this is pure avoided cost."],
+  ["premDiscount","Discount rate on cross-sell value (annual)",0,0.3,0.01,"%","Applied because conversions and their value accrue in the future, beyond the 36-month window. Higher discount = more conservative present value."]]],
+ ["Taxes", [
+  ["grt","Gross receipts tax",0,0.1,0.005,"%","Philippine GRT on gross financial income (not net) — a top-line tax. Base 5%."],
+  ["cit","Corporate income tax",0,0.35,0.01,"%","Applied to positive pre-tax income only. The gap between operating and net-income breakeven lines. Base 25%."]]],
+];
+
+const SCENARIOS = {
+ "Base":{lossMult:1,demand:1,cpi:45},
+ "Upside":{lossMult:0.8,demand:1.15,cpi:40},
+ "Adverse":{lossMult:1.3,demand:0.9,cpi:52},
+ "Demand stress":{lossMult:1,demand:0.5,cpi:59},
+ "Credit stress":{lossMult:4.0,demand:1}};
+let curScen = "Base";
+
+function buildInputs(){
+  const g = el("inputsGrid"); g.innerHTML="";
+  for(const [title, items] of SCHEMA){
+    const c = document.createElement("div"); c.className="card";
+    c.innerHTML = `<h3>${title}</h3>` + items.map(([k,l,min,max,step,ty,help])=>{
+      const v = P[k];
+      return `<div class="irow"><div class="row"><label>${l}</label>
+      <input type="range" data-k="${k}" data-t="${ty}" min="${min}" max="${max}" step="${step}" value="${v}">
+      <input class="val" data-k="${k}" data-t="${ty}" value="${dispVal(v,ty)}"></div>
+      ${help?`<div class="help">${help}</div>`:""}</div>`;
+    }).join("");
+    g.appendChild(c);
+  }
+  g.querySelectorAll("input[type=range]").forEach(i=>i.addEventListener("input",onRange));
+  g.querySelectorAll(".val").forEach(i=>i.addEventListener("change",onVal));
+}
+function dispVal(v,t){ return t==="%"?(100*v).toFixed(v<0.01?2:1):t==="x"?v.toFixed(2):fmt(v); }
+function onRange(e){ const k=e.target.dataset.k; P[k]=parseFloat(e.target.value); syncPair(k); recompute(); }
+function onVal(e){ const k=e.target.dataset.k,t=e.target.dataset.t; let v=parseFloat(e.target.value.replace(/,/g,"")); if(isNaN(v))return; if(t==="%")v/=100; P[k]=v; syncPair(k); recompute(); }
+function syncPair(k){ document.querySelectorAll(`[data-k="${k}"]`).forEach(i=>{ if(i.type==="range")i.value=P[k]; else i.value=dispVal(P[k],i.dataset.t); }); }
+
+function buildScen(){
+  const s = el("scen");
+  s.innerHTML = Object.keys(SCENARIOS).map(n=>`<button data-s="${n}" class="${n===curScen?'on':''}">${n}</button>`).join("");
+  s.querySelectorAll("button").forEach(b=>b.onclick=()=>{ curScen=b.dataset.s; Object.assign(P,SCENARIOS[curScen]); ["lossMult","demand","cpi"].forEach(syncPair); buildScen(); recompute(); });
+}
+
+const TABS=[["start","Start here"],["inputs","Inputs"],["dash","Dashboard"],["funnel","Funnel"],["ue","Unit economics"],["pnl","P&L"],["xsell","Cross-sell"],["mc","Monte Carlo"],["shock","Timed shock"]];
+let curTab="start";
+function buildNav(){
+  el("nav").innerHTML = TABS.map(([id,l])=>`<button data-t="${id}" class="${id===curTab?'on':''}">${l}</button>`).join("");
+  el("nav").querySelectorAll("button").forEach(b=>b.onclick=()=>{curTab=b.dataset.t;buildNav();showTab();});
+}
+function showTab(){ TABS.forEach(([id])=>el("tab-"+id).classList.toggle("on",id===curTab)); }
+
+function verdict(){
+  const be=R.beCash, bs=R.beStat;
+  const cls=b=>b&&b<=24?"ok":"bad";
+  el("verdict").innerHTML = `
+   <div class="v"><div class="l">Breakeven · operating</div><div class="n ${cls(R.beOp)}">${R.beOp?("M"+R.beOp):">36"}</div><div class="s">pre-tax</div></div>
+   <div class="v"><div class="l">Breakeven · net cash</div><div class="n ${cls(be)}">${be?("M"+be):">36"}</div><div class="s">bar: M24</div></div>
+   <div class="v"><div class="l">Breakeven · statutory</div><div class="n ${cls(bs)}">${bs?("M"+bs):">36"}</div><div class="s">PFRS 9 provisions</div></div>
+   <div class="v"><div class="l">Peak drawdown</div><div class="n">₱${fm(Math.min(R.peakDD,R.peakDDStat))}m</div><div class="s">max funding committed</div></div>
+   <div class="v"><div class="l">Cum. profit · M36</div><div class="n ${R.cum[35]>0?'ok':'bad'}">₱${fm(R.cum[35])}m</div><div class="s">cash basis</div></div>
+   <div class="v"><div class="l">Billed / month · M36</div><div class="n">₱${fmt(R.billed[35]/1e9,2)}bn</div><div class="s">${fmt(R.actives[35]/1000)}k actives</div></div>
+   <div class="v"><div class="l">Cross-sell profiles · M36</div><div class="n">${fmt(R.profiles[35]/1000)}k</div><div class="s">6+ mo clean history</div></div>
+   <div class="v"><div class="l">Scenario</div><div class="n" style="font-size:16px;padding-top:8px">${curScen}</div></div>`;
+}
+
+// ---------- tiny SVG chart helpers ----------
+function lineChart(container, series, opts){
+  // series: [{data, color, dash, label}], opts: {h, zero}
+  const W=760,H=opts.h||300,L=56,Rr=14,LEG=26,Tp=14+LEG,B=30;
+  const all=series.flatMap(s=>s.data);
+  let mn=Math.min(...all,0), mx=Math.max(...all,0); const pad=(mx-mn)*0.08||1; mn-=pad;mx+=pad;
+  const X=i=>L+(W-L-Rr)*i/35, Y=v=>Tp+(H-Tp-B)*(1-(v-mn)/(mx-mn));
+  let g=`<svg viewBox="0 0 ${W} ${H}" style="width:100%">`;
+  const ticks=5;
+  for(let k=0;k<=ticks;k++){const v=mn+(mx-mn)*k/ticks;
+    g+=`<line x1="${L}" y1="${Y(v)}" x2="${W-Rr}" y2="${Y(v)}" stroke="#E3E5E0" stroke-width="1"/>
+        <text x="${L-6}" y="${Y(v)+4}" text-anchor="end" font-size="10" fill="#6B7A74" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace">${fmt(v/1e6)}</text>`;}
+  if(0>mn&&0<mx) g+=`<line x1="${L}" y1="${Y(0)}" x2="${W-Rr}" y2="${Y(0)}" stroke="#16261F" stroke-width="1.2"/>`;
+  for(let m=6;m<=36;m+=6) g+=`<text x="${X(m-1)}" y="${H-8}" text-anchor="middle" font-size="10" fill="#6B7A74" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace">M${m}</text>`;
+  for(const s of series){
+    const pts=s.data.map((v,i)=>`${X(i)},${Y(v)}`).join(" ");
+    g+=`<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="2" ${s.dash?'stroke-dasharray="5 4"':''}/>`;
+    if(s.beMark){const b=s.beMark; g+=`<circle cx="${X(b-1)}" cy="${Y(s.data[b-1])}" r="4" fill="${s.color}"/><text x="${X(b-1)}" y="${Y(s.data[b-1])-9}" text-anchor="middle" font-size="10.5" font-weight="600" fill="${s.color}">M${b}</text>`;}
+  }
+  let lx=L+2;
+  for(const s of series){ g+=`<rect x="${lx}" y="10" width="14" height="3" fill="${s.color}"/><text x="${lx+18}" y="14" font-size="11" fill="#16261F">${s.label}</text>`; lx+=s.label.length*6.6+42; }
+  g+="</svg>"; container.innerHTML=g;
+}
+function barPair(container, a, b, la, lb){
+  const W=760,H=262,L=56,Rr=14,LEG=24,Tp=12+LEG,B=28;
+  const mx=Math.max(...a,...b)*1.08;
+  const X=i=>L+(W-L-Rr)*i/36, Y=v=>Tp+(H-Tp-B)*(1-v/mx), bw=(W-L-Rr)/36*0.38;
+  let g=`<svg viewBox="0 0 ${W} ${H}" style="width:100%">`;
+  for(let k=0;k<=4;k++){const v=mx*k/4;g+=`<line x1="${L}" y1="${Y(v)}" x2="${W-Rr}" y2="${Y(v)}" stroke="#E3E5E0"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end" font-size="10" fill="#6B7A74" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace">${fmt(v/1e6)}</text>`;}
+  a.forEach((v,i)=>g+=`<rect x="${X(i)}" y="${Y(v)}" width="${bw}" height="${Y(0)-Y(v)}" fill="#0E7A5F"/>`);
+  b.forEach((v,i)=>g+=`<rect x="${X(i)+bw+1}" y="${Y(v)}" width="${bw}" height="${Y(0)-Y(v)}" fill="#C98A12"/>`);
+  for(let m=6;m<=36;m+=6) g+=`<text x="${X(m-1)}" y="${H-8}" text-anchor="middle" font-size="10" fill="#6B7A74" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace">M${m}</text>`;
+  g+=`<rect x="${L}" y="10" width="12" height="8" fill="#0E7A5F"/><text x="${L+16}" y="18" font-size="11">${la}</text>
+      <rect x="${L+102}" y="10" width="12" height="8" fill="#C98A12"/><text x="${L+118}" y="18" font-size="11">${lb}</text></svg>`;
+  container.innerHTML=g;
+}
+
+function dash(){
+  lineChart(el("jcurve"),[
+    {data:R.cumOp,color:"#1E6F8C",label:"Operating income (pre-tax)",beMark:R.beOp},
+    {data:R.cum,color:"#0E7A5F",label:"Net income (cash)",beMark:R.beCash},
+    {data:R.cumStat,color:"#C98A12",label:"Net income (statutory)",beMark:R.beStat}],{h:320});
+  barPair(el("revcost"), R.revTot, R.revTot.map((v,i)=>R.grt[i]+R.cof[i]+R.ncl[i]+R.fraud[i]+R.opex[i]), "Revenue","Total cost");
+  const q=[["fee","Processing fee","%"],["lossMult","Loss multiplier","x"],["demand","Demand multiplier","x"],["omApprove","Open-mkt approval rate","%"]];
+  el("quickDials").innerHTML=q.map(([k,l,t])=>{
+    const s=SCHEMA.flatMap(x=>x[1]).find(x=>x[0]===k);
+    return `<div class="row"><label>${l}</label><input type="range" data-k="${k}" data-t="${t}" min="${s[2]}" max="${s[3]}" step="${s[4]}" value="${P[k]}"><span class="val mono" style="border:none;background:none" id="qd-${k}">${dispVal(P[k],t)}</span></div>`;}).join("");
+  el("quickDials").querySelectorAll("input").forEach(i=>i.addEventListener("input",e=>{P[e.target.dataset.k]=parseFloat(e.target.value);syncPair(e.target.dataset.k);recompute();}));
+  q.forEach(([k,,t])=>{const n=el("qd-"+k); if(n)n.textContent=dispVal(P[k],t);});
+}
+
+function funnelBars(stages){
+  const mx=stages[0].n;
+  return stages.map(s=>`<div style="display:flex;align-items:center;gap:8px;padding:3px 0">
+    <div style="width:168px;font-size:12.5px">${s.l}</div>
+    <div style="flex:1;background:#F0F1EC;border-radius:4px;height:22px;position:relative">
+      <div style="width:${Math.max(2,100*s.n/mx)}%;background:${s.c||'#0E7A5F'};height:100%;border-radius:4px;opacity:${s.dim?0.45:0.85}"></div>
+      <div class="mono" style="position:absolute;right:8px;top:3px;font-size:11.5px">${fmt(s.n)}</div>
+    </div>
+    ${s.slider?`<input type="range" data-k="${s.slider}" data-t="%" min="${s.min}" max="${s.max}" step="0.01" value="${P[s.slider]}" style="width:110px;accent-color:#0E7A5F">
+    <span class="mono" style="width:44px;font-size:11.5px;text-align:right">${(100*P[s.slider]).toFixed(0)}%</span>`:`<span style="width:158px"></span>`}
+  </div>`).join("");
+}
+function funnel(){
+  const ownStages=(base,pre)=>{
+    const n0=base, n1=n0*P[pre+"Apply"], n2=n1*P[pre+"Kyc"], n3=n2*P[pre+"Credit"], n4=n3*P[pre+"Approve"], n5=n4*P[pre+"Activate"];
+    return [
+     {l:"Total available base",n:n0,dim:1,c:"#6B7A74"},
+     {l:"Applied",n:n1,slider:pre+"Apply",min:0.02,max:0.6},
+     {l:"KYC passed",n:n2,slider:pre+"Kyc",min:0.2,max:1},
+     {l:"Credit check passed",n:n3,slider:pre+"Credit",min:0.1,max:1},
+     {l:"Approved",n:n4,slider:pre+"Approve",min:0.1,max:1},
+     {l:"Activated (lifetime pool)",n:n5,slider:pre+"Activate",min:0.3,max:1}];
+  };
+  const netOwn=P.owApply*P.owKyc*P.owCredit*P.owApprove*P.owActivate;
+  const netOm=P.omApply*P.omKyc*P.omCredit*P.omApprove*P.omActivate;
+  el("funOwn").innerHTML = funnelBars(ownStages(P.baseOwn,"ow"))
+    + `<div class="note">Base → activated conversion: <b>${(100*netOwn).toFixed(1)}%</b> · lifetime activated pool: <b>${fmt(R.poolOwn)}</b>. This pool is worked through over time at the monthly take-up rate (on Inputs).</div>`;
+  el("funOm").innerHTML = funnelBars(ownStages(P.baseOm,"om"))
+    + `<div class="note">Base → activated conversion: <b>${(100*netOm).toFixed(1)}%</b> · lifetime activated pool: <b>${fmt(R.poolOm)}</b>. Same six-stage flow as own base, with lower conversion at each stage. Launches month ${P.omStart}.</div>`;
+  el("funOut").innerHTML = `<table>
+   <tr><th class="l"></th><th>Own base</th><th>Open market</th></tr>
+   <tr><td class="l">Lifetime activated pool</td><td>${fmt(R.poolOwn)}</td><td>${fmt(R.poolOm)}</td></tr>
+   <tr><td class="l">Cumulative activated by M36</td><td>${fmt(R.ownOrig.reduce((a,b)=>a+b,0))}</td><td>${fmt(R.omOrig.reduce((a,b)=>a+b,0))}</td></tr>
+   <tr><td class="l">Base → activated conversion</td><td>${(100*netOwn).toFixed(1)}%</td><td>${(100*netOm).toFixed(1)}%</td></tr>
+   <tr><td class="l">Applications per activated</td><td>${R.appsOwn.toFixed(2)}</td><td>${R.appsOm.toFixed(2)}</td></tr>
+   <tr><td class="l">Bureau pulls per activated</td><td>${R.bureauPerOwn.toFixed(2)}</td><td>${R.bureauPerOm.toFixed(2)}</td></tr>
+   <tr><td class="l">CAC per activated (₱)</td><td>${fmt(P.cacOwn)}</td><td>${fmt(R.cacOm)}</td></tr>
+   <tr><td class="l">Bureau cost per activated (₱)</td><td>${fmt(R.bureauPerOwn*P.bureau)}</td><td>${fmt(R.bureauPerOm*P.bureau)}</td></tr>
+   <tr class="total"><td class="l">All-in acquisition (CAC + bureau + KYC, ₱)</td><td>${fmt(P.cacOwn+R.bureauPerOwn*P.bureau+P.kyc)}</td><td>${fmt(R.cacOm+R.bureauPerOm*P.bureau+P.kyc)}</td></tr></table>`;
+  el("funOwn").querySelectorAll("input[type=range]").forEach(i=>i.addEventListener("input",e=>{P[e.target.dataset.k]=parseFloat(e.target.value);syncPair(e.target.dataset.k);recompute();}));
+  el("funOm").querySelectorAll("input[type=range]").forEach(i=>i.addEventListener("input",e=>{P[e.target.dataset.k]=parseFloat(e.target.value);syncPair(e.target.dataset.k);recompute();}));
+  const lbl=el("omStartLbl"); if(lbl) lbl.textContent=P.omStart;
+  funnelRamp(); funnelNet(); popTable();
+}
+function popTable(){
+  const yr=k=>[11,23,35].map(i=>R[k][i]);
+  const qr=k=>{const o=[];for(let q=0;q<12;q++)o.push(R[k][q*3+2]);return o;};
+  const ROWS=[
+    ["Gross","cumGross","Every account ever originated — own base + open market, to date."],
+    ["Net","goodAcct","On the books, in good standing — not delinquent, not exited."],
+    ["Transacting","netActive","Good-standing accounts actually billing this month."],
+    ["Blocked","blockedAcct","Delinquent or frozen — on the books, not transacting."]
+  ];
+  let h=`<tr><th class="l">Customers</th><th>Y1</th><th>Y2</th><th>Y3</th>`;
+  for(let q=1;q<=12;q++)h+=`<th>Q${q}</th>`; h+="</tr>";
+  for(const [l,k,desc] of ROWS){
+    const yv=yr(k), qv=qr(k);
+    h+=`<tr><td class="l"><div class="pnllab">${l}</div><div class="pnlsub">${desc}</div></td>`+
+       yv.map(v=>`<td>${fmt(v)}</td>`).join("")+qv.map(v=>`<td>${fmt(v)}</td>`).join("")+"</tr>";
+  }
+  const yG=yr("goodAcct"), yB=yr("blockedAcct"), qG=qr("goodAcct"), qB=qr("blockedAcct");
+  const yT=yG.map((v,i)=>v+yB[i]), qT=qG.map((v,i)=>v+qB[i]);
+  h+=`<tr class="total"><td class="l"><div class="pnllab">Total</div><div class="pnlsub">Net + Blocked — everyone still a customer, exits excluded.</div></td>`+
+     yT.map(v=>`<td>${fmt(v)}</td>`).join("")+qT.map(v=>`<td>${fmt(v)}</td>`).join("")+"</tr>";
+  const yCh=yr("churnedCumAcct"), yCo=yr("chargedOffCumAcct"), qCh=qr("churnedCumAcct"), qCo=qr("chargedOffCumAcct");
+  const yEx=yCh.map((v,i)=>v+yCo[i]), qEx=qCh.map((v,i)=>v+qCo[i]);
+  h+=`<tr class="mutrow"><td class="l"><div class="pnllab">Exited</div><div class="pnlsub">Left for good — cumulative voluntary churn + charge-off.</div></td>`+
+     yEx.map(v=>`<td>${fmt(v)}</td>`).join("")+qEx.map(v=>`<td>${fmt(v)}</td>`).join("")+"</tr>";
+  const yChk=yr("cumGross"), qChk=qr("cumGross");
+  h+=`<tr style="border-top:1.5px solid var(--ink)"><td class="l"><div class="pnllab">Check: Total + Exited</div><div class="pnlsub">Should equal Gross exactly, every column.</div></td>`+
+     yT.map((v,i)=>`<td>${fmt(v+yEx[i])}${Math.abs(v+yEx[i]-yChk[i])<1e-6?' <span class="ok">✓</span>':' <span class="bad">✗</span>'}</td>`).join("")+
+     qT.map((v,i)=>`<td>${fmt(v+qEx[i])}${Math.abs(v+qEx[i]-qChk[i])<1e-6?' <span class="ok">✓</span>':' <span class="bad">✗</span>'}</td>`).join("")+"</tr>";
+  el("funPopTable").innerHTML=h;
+}
+function funnelNet(){
+  const net=R.netActive, blk=R.blockedAcct, cg=R.cumGross, N=36;
+  const mx=Math.max(...cg,1)*1.1;
+  const W=760,H=322,L=54,Rr=16,Tp=52,B=44;
+  const X=i=>L+(W-L-Rr)*i/(N-1), Y=v=>Tp+(H-Tp-B)*(1-v/mx);
+  const k=v=>(v/1000).toFixed(0)+"k";
+  let g=`<svg viewBox="0 0 ${W} ${H}" style="width:100%">`;
+  for(let j=0;j<=4;j++){const v=mx*j/4;g+=`<line x1="${L}" y1="${Y(v)}" x2="${W-Rr}" y2="${Y(v)}" stroke="#E3E5E0"/><text x="${L-6}" y="${Y(v)+3}" text-anchor="end" font-size="10" fill="#6B7A74" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace">${(v/1000).toFixed(0)}k</text>`;}
+  // cumulative gross reference line (dashed)
+  let cgl="";for(let i=0;i<N;i++)cgl+=`${i?'L':'M'}${X(i)},${Y(cg[i])} `;
+  g+=`<path d="${cgl}" fill="none" stroke="#6B7A74" stroke-width="1.2" stroke-dasharray="5 4"/>`;
+  g+=`<text x="${X(N-1)}" y="${Y(cg[N-1])-6}" text-anchor="end" font-size="9.5" fill="#6B7A74">cumulative gross (no losses)</text>`;
+  // net active area
+  let p1=`${X(0)},${Y(0)} `;for(let i=0;i<N;i++)p1+=`${X(i)},${Y(net[i])} `;p1+=`${X(N-1)},${Y(0)}`;
+  g+=`<polygon points="${p1}" fill="#0E7A5F" opacity="0.55"/>`;
+  // blocked band stacked on top of net
+  let p2="";for(let i=0;i<N;i++)p2+=`${X(i)},${Y(net[i])} `;for(let i=N-1;i>=0;i--)p2+=`${X(i)},${Y(net[i]+blk[i])} `;
+  g+=`<polygon points="${p2}" fill="#C43D2F" opacity="0.4"/>`;
+  // net active line
+  let nl="";for(let i=0;i<N;i++)nl+=`${i?'L':'M'}${X(i)},${Y(net[i])} `;
+  g+=`<path d="${nl}" fill="none" stroke="#0E7A5F" stroke-width="1.8"/>`;
+  // callouts every 6 months
+  [6,12,18,24,30,36].forEach(m=>{const i=m-1;
+    g+=`<line x1="${X(i)}" y1="${Tp}" x2="${X(i)}" y2="${H-B}" stroke="#16261F" stroke-width="0.5" stroke-dasharray="3 3" opacity="0.45"/>`;
+    g+=`<circle cx="${X(i)}" cy="${Y(net[i])}" r="3" fill="#0E7A5F"/>`;
+    g+=`<text x="${X(i)}" y="${Tp-20}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#16261F">M${m}</text>`;
+    g+=`<text x="${X(i)}" y="${Tp-7}" text-anchor="middle" font-size="9" fill="#0E7A5F">${k(net[i])}<tspan fill="#6B7A74"> · </tspan><tspan fill="#C43D2F">${k(blk[i])}</tspan></text>`;
+  });
+  for(let m=6;m<=36;m+=6)g+=`<text x="${X(m-1)}" y="${H-8}" text-anchor="middle" font-size="10" fill="#6B7A74" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace">M${m}</text>`;
+  g+=`<rect x="${L}" y="10" width="12" height="8" fill="#0E7A5F" opacity="0.55"/><text x="${L+16}" y="18" font-size="11">Net active</text>`;
+  g+=`<rect x="${L+92}" y="10" width="12" height="8" fill="#C43D2F" opacity="0.4"/><text x="${L+108}" y="18" font-size="11">Blocked</text>`;
+  g+=`</svg>`;
+  el("funNet").innerHTML=g;
+}
+function funnelRamp(){
+  const own=R.ownOrig, om=R.omOrig, N=36;
+  const tot=own.map((o,i)=>o+om[i]);
+  const mx=Math.max(...tot,1)*1.18;
+  const W=760,H=322,L=50,Rr=16,Tp=52,B=44;
+  const X=i=>L+(W-L-Rr)*i/(N-1), Y=v=>Tp+(H-Tp-B)*(1-v/mx);
+  const k=v=>(v/1000).toFixed(1)+"k";
+  let g=`<svg viewBox="0 0 ${W} ${H}" style="width:100%">`;
+  for(let j=0;j<=4;j++){const v=mx*j/4;g+=`<line x1="${L}" y1="${Y(v)}" x2="${W-Rr}" y2="${Y(v)}" stroke="#E3E5E0"/><text x="${L-6}" y="${Y(v)+3}" text-anchor="end" font-size="10" fill="#6B7A74" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace">${(v/1000).toFixed(0)}k</text>`;}
+  // own area
+  let p1=`${X(0)},${Y(0)} `;for(let i=0;i<N;i++)p1+=`${X(i)},${Y(own[i])} `;p1+=`${X(N-1)},${Y(0)}`;
+  g+=`<polygon points="${p1}" fill="#0E7A5F" opacity="0.5"/>`;
+  // open market stacked on top
+  let p2="";for(let i=0;i<N;i++)p2+=`${X(i)},${Y(own[i])} `;for(let i=N-1;i>=0;i--)p2+=`${X(i)},${Y(own[i]+om[i])} `;
+  g+=`<polygon points="${p2}" fill="#C98A12" opacity="0.5"/>`;
+  // total line
+  let tl="";for(let i=0;i<N;i++)tl+=`${i?'L':'M'}${X(i)},${Y(tot[i])} `;
+  g+=`<path d="${tl}" fill="none" stroke="#16261F" stroke-width="1.5"/>`;
+  // callouts every 6 months
+  [6,12,18,24,30,36].forEach(m=>{const i=m-1;
+    g+=`<line x1="${X(i)}" y1="${Tp}" x2="${X(i)}" y2="${H-B}" stroke="#16261F" stroke-width="0.5" stroke-dasharray="3 3" opacity="0.45"/>`;
+    g+=`<circle cx="${X(i)}" cy="${Y(tot[i])}" r="3" fill="#16261F"/>`;
+    g+=`<text x="${X(i)}" y="${Tp-20}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#16261F">M${m}</text>`;
+    g+=`<text x="${X(i)}" y="${Tp-7}" text-anchor="middle" font-size="9" fill="#0E7A5F">${k(own[i])}<tspan fill="#6B7A74"> · </tspan><tspan fill="#C98A12">${k(om[i])}</tspan></text>`;
+  });
+  for(let m=6;m<=36;m+=6)g+=`<text x="${X(m-1)}" y="${H-8}" text-anchor="middle" font-size="10" fill="#6B7A74" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace">M${m}</text>`;
+  g+=`<rect x="${L}" y="10" width="12" height="8" fill="#0E7A5F" opacity="0.5"/><text x="${L+16}" y="18" font-size="11">Own base</text>`;
+  g+=`<rect x="${L+86}" y="10" width="12" height="8" fill="#C98A12" opacity="0.5"/><text x="${L+102}" y="18" font-size="11">Open market</text>`;
+  g+=`</svg>`;
+  el("funRamp").innerHTML=g;
+}
+
+function ueRows(m){
+  const i=m-1, B=R.billed[i]/100;
+  if(B<=0) return null;
+  const rev=[["Processing fee income",R.revFee[i]],["EMI interest",R.emiInt[i]],["Conversion fees",R.revConv[i]],["Penalties collected",R.penColl[i]],["Issuer share of QRPh MDR",R.revIchg[i]]];
+  const cost=[["Gross receipts tax",R.grt[i]],["Cost of funds",R.cof[i]],["Net credit losses",R.ncl[i]],["Fraud losses",R.fraud[i]],["Collections",R.collC[i]],["Servicing",R.svcC[i]],["Transaction costs",R.txnC[i]],["Payment processing",R.payC[i]],["Customer acquisition",R.cac[i]],["Credit bureau",R.bureauC[i]],["Onboarding & KYC",R.kycC[i]]];
+  return {B,rev:rev.map(([l,v])=>[l,v/B]),cost:cost.map(([l,v])=>[l,v/B]),fixed:R.fxC[i]/B};
+}
+function ue(){
+  const m=Math.min(36,Math.max(7,parseInt(el("ueMonth").value)||24));
+  const u=ueRows(m); if(!u){el("ueTable").innerHTML="";return;}
+  const totR=u.rev.reduce((a,[,v])=>a+v,0), totC=u.cost.reduce((a,[,v])=>a+v,0);
+  const buffer=totR - u.cost.filter(([l])=>l!=="Net credit losses").reduce((a,[,v])=>a+v,0);
+  let h=`<tr><th class="l">Per ₱100 billed · month ${m}</th><th>₱</th></tr>`;
+  u.rev.forEach(([l,v])=>h+=`<tr><td class="l">${l}</td><td>${v.toFixed(2)}</td></tr>`);
+  h+=`<tr class="total"><td class="l">Total revenue</td><td>${totR.toFixed(2)}</td></tr>`;
+  u.cost.forEach(([l,v])=>h+=`<tr><td class="l">${l}</td><td>(${v.toFixed(2)})</td></tr>`);
+  h+=`<tr class="total"><td class="l">Contribution (before fixed)</td><td>${(totR-totC).toFixed(2)}</td></tr>`;
+  h+=`<tr class="mutrow"><td class="l">Fixed opex memo</td><td>(${u.fixed.toFixed(2)})</td></tr>`;
+  h+=`<tr class="total"><td class="l">Fully loaded margin</td><td>${(totR-totC-u.fixed).toFixed(2)}</td></tr>`;
+  el("ueTable").innerHTML=h;
+  el("ueNote").innerHTML=`Loss buffer — the credit losses the unit economics can absorb before contribution hits zero — is <b class="mono">₱${buffer.toFixed(2)}</b> per ₱100 billed this month, against actual losses of ₱${u.cost.find(([l])=>l==="Net credit losses")[1].toFixed(2)}. Acquisition items (CAC, bureau, KYC) reflect this month's new cohorts spread over this month's billed volume; they shrink per ₱100 as the book matures.`;
+  // waterfall
+  const items=[...u.rev.map(([l,v])=>({l,v})),...u.cost.map(([l,v])=>({l,v:-v}))];
+  const W=380,rowH=21,L=180,mx=Math.max(...items.map(x=>Math.abs(x.v)),1);
+  let run=0,g=`<svg viewBox="0 0 ${W} ${items.length*rowH+30}" style="width:100%">`;
+  items.forEach((it,k)=>{
+    const y=8+k*rowH,x0=L+ (run<0?run:0)*0; const w=Math.abs(it.v)/mx*(W-L-60);
+    const xs=L+(Math.min(run,run+it.v))/mx*(W-L-60);
+    g+=`<text x="${L-6}" y="${y+13}" text-anchor="end" font-size="10.5" fill="#16261F">${it.l}</text>
+        <rect x="${xs}" y="${y}" width="${Math.max(w,1.5)}" height="15" fill="${it.v>=0?'#0E7A5F':'#C43D2F'}" opacity="0.8" rx="2"/>
+        <text x="${xs+Math.max(w,1.5)+4}" y="${y+12}" font-size="9.5" fill="#6B7A74" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace">${it.v>=0?'+':''}${it.v.toFixed(1)}</text>`;
+    run+=it.v;
+  });
+  g+=`<line x1="${L}" y1="4" x2="${L}" y2="${items.length*rowH+10}" stroke="#16261F" stroke-width="1"/>
+      <text x="${L}" y="${items.length*rowH+26}" font-size="11" font-weight="600" fill="#16261F">Net: ₱${run.toFixed(2)} per ₱100 (before fixed)</text></svg>`;
+  el("ueWater").innerHTML=g;
+}
+
+let pnlMode="val", pnlWY=2;
+const PNL_SUMS={_dcost:["grt","cof","ncl","fraud"]};
+const PNL_ROWS=[
+   ["REVENUE",null],["Processing fee income","revFee"],["EMI interest income","emiInt"],["Conversion fee income","revConv"],["Penalty income (collected)","penColl"],["Issuer share of QRPh MDR","revIchg"],["Total revenue","revTot","total"],
+   ["DIRECT COSTS",null],["Gross receipts tax","grt"],["Cost of funds","cof"],["Net credit losses (cash)","ncl"],["Fraud losses","fraud"],["Total direct costs","_dcost","total"],
+   ["OPERATING COSTS",null],["Customer acquisition (CAC)","cac"],["Credit bureau (TransUnion)","bureauC"],["Onboarding & KYC","kycC"],["Servicing","svcC"],["Transaction costs","txnC"],["Collections","collC"],["Payment processing","payC"],["Fixed opex (memo)","fxC","mut"],["Total operating costs","opex","total"],
+   ["RESULT",null],["Pre-tax income","pretax"],["Net income — management","ni","total"],["Provision expense (PFRS 9)","prov"],["Net income — statutory","niStat","total"],["Cumulative NI — management","cum","total"],["Cumulative NI — statutory","cumStat","total"]];
+const PNL_DESC={
+  revFee:"8% fee on what each customer spends monthly",
+  emiInt:"Interest when big statements are split into instalments",
+  revConv:"One-off fee to convert a balance into EMI",
+  penColl:"Late-payment penalties actually collected from delinquents",
+  revIchg:"Tiny issuer share of the QRPh merchant fee",
+  revTot:"All income the product earns before any costs",
+  grt:"Philippine tax charged on gross revenue",
+  cof:"Interest the bank pays to fund customer balances",
+  ncl:"Money written off when customers never repay",
+  fraud:"Losses from fraud and stolen-identity spending",
+  cac:"Marketing spend to acquire each new customer",
+  bureauC:"Fee to check each applicant's credit record",
+  kycC:"Cost to verify identity and open accounts",
+  svcC:"Ongoing cost to service each active account",
+  txnC:"Processing cost for each customer transaction",
+  collC:"Cost of chasing overdue, delinquent balances",
+  payC:"Rails fee to move open-market customer payments",
+  fxC:"Salaries, systems and overhead, independent of volume",
+  _dcost:"Taxes, funding, credit losses and fraud combined",
+  opex:"All running costs to operate the business",
+  pretax:"Profit after all costs, before income tax",
+  ni:"Bottom-line cash profit after corporate tax",
+  prov:"Expected future losses booked upfront (PFRS 9)",
+  niStat:"Bottom-line profit under statutory PFRS 9 rules",
+  cum:"Running total of cash profit since launch",
+  cumStat:"Running total of statutory profit since launch"};
+function setPnlMode(m){pnlMode=m;pnl();}
+function setPnlWY(y){pnlWY=y;pnl();}
+function pnl(){
+  document.querySelectorAll("#pnlModeSeg button").forEach(b=>b.classList.toggle("on",b.dataset.m===pnlMode));
+  document.querySelectorAll("#pnlWYSeg button").forEach(b=>b.classList.toggle("on",+b.dataset.y===pnlWY));
+  const arrOf=k=>{if(PNL_SUMS[k]){const ks=PNL_SUMS[k];return R[ks[0]].map((_,i)=>ks.reduce((s,kk)=>s+R[kk][i],0));}return R[k];};
+  const isCumK=k=>typeof k==="string"&&k.startsWith("cum");
+  const yr=k=>{const a=arrOf(k);return [0,1,2].map(y=>a.slice(y*12,y*12+12).reduce((x,b)=>x+b,0));};
+  const qr=k=>{const a=arrOf(k);const cum=isCumK(k);const o=[];for(let q=0;q<12;q++)o.push(cum?a[q*3+2]:a.slice(q*3,q*3+3).reduce((x,b)=>x+b,0));return o;};
+  const lc=(l,k)=>`<td class="l"><div class="pnllab">${l}</div>${PNL_DESC[k]?`<div class="pnlsub">${PNL_DESC[k]}</div>`:""}</td>`;
+  const rc=cls=>`<tr class="${cls==='total'?'total':cls==='mut'?'mutrow':''}">`;
+  let h;
+  if(pnlMode==="pct"){
+    el("pnlModeNote").textContent="Each line as a % of that year's total revenue (=100%). Cumulative rows shown against cumulative revenue.";
+    const yrRev=yr("revTot");
+    const cumRev=[0,1,2].map(y=>R.revTot.slice(0,(y+1)*12).reduce((a,b)=>a+b,0));
+    const pc=(v,b)=>b?v/b*100:0;
+    h=`<tr><th class="l">% of revenue</th><th>Y1</th><th>Y2</th><th>Y3</th></tr>`;
+    for(const [l,k,cls] of PNL_ROWS){
+      if(!k){h+=`<tr><td class="l" style="font-weight:600;color:#6B7A74;font-size:10.5px;letter-spacing:.5px">${l}</td><td colspan="3"></td></tr>`;continue;}
+      const cum=isCumK(k);
+      const yv=[0,1,2].map(y=>cum?pc(arrOf(k)[(y+1)*12-1],cumRev[y]):pc(yr(k)[y],yrRev[y]));
+      h+=rc(cls)+lc(l,k)+yv.map(v=>`<td>${v.toFixed(1)}%</td>`).join("")+"</tr>";
+    }
+  }else{
+    el("pnlModeNote").textContent="Annual totals, then quarters (Q1–Q12). All figures ₱ millions.";
+    h=`<tr><th class="l">₱ millions</th><th>Y1</th><th>Y2</th><th>Y3</th>`;
+    for(let q=1;q<=12;q++)h+=`<th>Q${q}</th>`; h+="</tr>";
+    for(const [l,k,cls] of PNL_ROWS){
+      if(!k){h+=`<tr><td class="l" style="font-weight:600;color:#6B7A74;font-size:10.5px;letter-spacing:.5px">${l}</td><td colspan="15"></td></tr>`;continue;}
+      const cum=isCumK(k);
+      const yv=cum?[arrOf(k)[11],arrOf(k)[23],arrOf(k)[35]]:yr(k);
+      h+=rc(cls)+lc(l,k)+yv.map(v=>`<td>${fm(v)}</td>`).join("")+qr(k).map(v=>`<td>${fm(v)}</td>`).join("")+"</tr>";
+    }
+  }
+  el("pnlTable").innerHTML=h;
+  pnlWater(pnlWY);
+}
+function pnlWater(y){
+  const S=k=>R[k].slice(y*12,y*12+12).reduce((a,b)=>a+b,0)/1e6;
+  const rev=S("revTot"),grt=S("grt"),cof=S("cof"),ncl=S("ncl"),fraud=S("fraud");
+  const acq=S("cac")+S("bureauC")+S("kycC");
+  const ops=S("svcC")+S("txnC")+S("collC")+S("payC");
+  const fixed=S("fxC"),pretax=S("pretax"),ni=S("ni"),tax=pretax-ni;
+  const steps=[
+    {l:"Total revenue",v:rev,t:"base"},
+    {l:"Receipts tax",v:-grt,t:"dn"},
+    {l:"Cost of funds",v:-cof,t:"dn"},
+    {l:"Credit losses",v:-ncl,t:"dn"},
+    {l:"Fraud",v:-fraud,t:"dn"},
+    {l:"Acquisition",v:-acq,t:"dn"},
+    {l:"Operations",v:-ops,t:"dn"},
+    {l:"Contribution",t:"sub"},
+    {l:"Fixed opex",v:-fixed,t:"dn"},
+    {l:"Corporate tax",v:-tax,t:"dn"},
+    {l:"Net income",t:"sub"}];
+  let run=0; const D=[]; let lo=0,hi=Math.max(0,rev);
+  for(const s of steps){
+    if(s.t==="base"){D.push({l:s.l,y0:0,y1:s.v,end:s.v,val:s.v,kind:"pos"});run=s.v;}
+    else if(s.t==="sub"){D.push({l:s.l,y0:0,y1:run,end:run,val:run,kind:run>=0?"pos":"neg"});}
+    else{const a=run;run+=s.v;D.push({l:s.l,y0:a,y1:run,end:run,val:s.v,kind:"dn"});}
+    lo=Math.min(lo,run,0);hi=Math.max(hi,run,0);
+  }
+  const W=760,H=340,top=26,bot=104,L=52,Rp=14,ph=H-top-bot,pw=W-L-Rp;
+  const pad=(hi-lo)*0.08||1,HI=hi+pad,LO=lo-pad*0.4,span=(HI-LO)||1;
+  const Y=v=>top+(HI-v)/span*ph;
+  const n=D.length,slot=pw/n,bw=Math.min(46,slot*0.62);
+  let g=`<svg viewBox="0 0 ${W} ${H}" style="width:100%">`;
+  g+=`<line x1="${L}" y1="${Y(hi)}" x2="${W-Rp}" y2="${Y(hi)}" stroke="#E3E5E0" stroke-width="1" stroke-dasharray="3 4"/><text x="${L-6}" y="${Y(hi)+3}" text-anchor="end" font-size="10" fill="#6B7A74">${hi.toFixed(0)}</text>`;
+  g+=`<line x1="${L}" y1="${Y(0)}" x2="${W-Rp}" y2="${Y(0)}" stroke="#16261F" stroke-width="1"/><text x="${L-6}" y="${Y(0)+3}" text-anchor="end" font-size="10" fill="#6B7A74">0</text>`;
+  for(let i=0;i<n-1;i++){const cy=Y(D[i].end);g+=`<line x1="${L+i*slot+slot/2+bw/2}" y1="${cy}" x2="${L+(i+1)*slot+slot/2-bw/2}" y2="${cy}" stroke="#C9CFCB" stroke-width="1" stroke-dasharray="3 3"/>`;}
+  D.forEach((d,i)=>{
+    const cx=L+i*slot+slot/2,x=cx-bw/2;
+    const yA=Y(Math.max(d.y0,d.y1)),yB=Y(Math.min(d.y0,d.y1));
+    const col=d.kind==="pos"?"#0E7A5F":"#C43D2F";
+    const op=(d.l==="Contribution"||d.l==="Net income"||d.l==="Total revenue")?0.92:0.78;
+    g+=`<rect x="${x}" y="${yA}" width="${bw}" height="${Math.max(yB-yA,1.5)}" fill="${col}" opacity="${op}" rx="2"/>`;
+    const lbl=d.kind==="dn"?`−${Math.abs(d.val).toFixed(1)}`:d.val.toFixed(1);
+    const ly=d.end>=0?yA-4:yB+11;
+    g+=`<text x="${cx}" y="${ly}" text-anchor="middle" font-size="9.5" fill="#16261F" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace">${lbl}</text>`;
+    g+=`<text x="${cx}" y="${H-bot+16}" text-anchor="end" font-size="10" fill="#16261F" transform="rotate(-30 ${cx} ${H-bot+16})">${d.l}</text>`;
+  });
+  g+="</svg>";
+  el("pnlWater").innerHTML=g;
+  const marg=rev>0?ni/rev*100:0;
+  el("pnlWaterNote").innerHTML=`In <b>Year ${y+1}</b>, ₱${rev.toFixed(1)}m of revenue converts to ₱${ni.toFixed(1)}m net income — a ${marg.toFixed(0)}% net margin. Green bars build up, red bars draw down; the two darker bars (<b>Contribution</b>, before fixed costs, and <b>Net income</b>) are subtotals measured from zero.`;
+}
+
+// ---------- Monte Carlo ----------
+function runMC(){
+  el("mcVerdict").textContent="Simulating…";
+  setTimeout(()=>{
+    mcRuns = monteCarlo(P,500,42);
+    drawCone("mcCanvas","cum",true,()=>{
+      drawCone("mcCanvasOp","cumOp",false,null);
+      histMC(); narrateMC();
+    });
+  },30);
+}
+function drawCone(canvasId, key, animate, done){
+  const cv=el(canvasId),ctx=cv.getContext("2d");
+  const W=cv.width,H=cv.height,L=56,Rr=10,Tp=12,B=26;
+  const all=mcRuns.flatMap(r=>[r[key][35],Math.min(...r[key])]);
+  let mn=Math.min(...all,0)*1.05, mx=Math.max(...all,0)*1.05;
+  const X=i=>L+(W-L-Rr)*i/35, Y=v=>Tp+(H-Tp-B)*(1-(v-mn)/(mx-mn));
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle="#E3E5E0";ctx.fillStyle="#6B7A74";ctx.font="10px ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace";
+  for(let k=0;k<=4;k++){const v=mn+(mx-mn)*k/4;ctx.beginPath();ctx.moveTo(L,Y(v));ctx.lineTo(W-Rr,Y(v));ctx.stroke();ctx.fillText(fmt(v/1e6),4,Y(v)+3);}
+  for(let m=6;m<=36;m+=6)ctx.fillText("M"+m,X(m-1)-8,H-8);
+  const pct=(arr,q)=>{const a=[...arr].sort((x,y)=>x-y);return a[Math.floor(q*(a.length-1))];};
+  function fan(){
+    const bands=[[0.05,0.95,"rgba(14,122,95,0.18)"],[0.25,0.75,"rgba(14,122,95,0.30)"]];
+    for(const [lo,hi,col] of bands){
+      ctx.fillStyle=col;ctx.beginPath();
+      for(let i=0;i<36;i++){const v=pct(mcRuns.map(r=>r[key][i]),hi);i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v));}
+      for(let i=35;i>=0;i--){const v=pct(mcRuns.map(r=>r[key][i]),lo);ctx.lineTo(X(i),Y(v));}
+      ctx.closePath();ctx.fill();
+    }
+    ctx.strokeStyle="#0E7A5F";ctx.lineWidth=2.2;ctx.beginPath();
+    for(let i=0;i<36;i++){const v=pct(mcRuns.map(r=>r[key][i]),0.5);i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v));}
+    ctx.stroke();
+    ctx.strokeStyle="#16261F";ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(L,Y(0));ctx.lineTo(W-Rr,Y(0));ctx.stroke();
+    ctx.fillStyle="#16261F";ctx.font="10.5px -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";ctx.fillText("breakeven",W-Rr-58,Y(0)-5);
+    if(done)done();
+  }
+  if(!animate){ fan(); return; }
+  let s=0; const perFrame=25;
+  function frame(){
+    ctx.strokeStyle="rgba(14,122,95,0.10)";ctx.lineWidth=1;
+    for(let k=0;k<perFrame&&s<mcRuns.length;k++,s++){
+      ctx.beginPath();mcRuns[s][key].forEach((v,i)=>i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v)));ctx.stroke();
+    }
+    if(s<mcRuns.length){requestAnimationFrame(frame);return;}
+    fan();
+  }
+  requestAnimationFrame(frame);
+}
+function histMC(){
+  const bes=mcRuns.map(r=>r.beCash||40);
+  const p24=bes.filter(b=>b<=24).length/bes.length;
+  const p36=bes.filter(b=>b<=36).length/bes.length;
+  const counts={};bes.forEach(b=>counts[b]=(counts[b]||0)+1);
+  const ms=Object.keys(counts).map(Number).sort((a,b)=>a-b);
+  const mmin=Math.max(1,ms[0]-1),mmax=Math.min(40,ms[ms.length-1]+1);
+  const W=340,H=190,L=8,B=30,mxC=Math.max(...Object.values(counts));
+  const bw=(W-16)/(mmax-mmin+1);
+  let g=`<svg viewBox="0 0 ${W} ${H}" style="width:100%">`;
+  for(let m=mmin;m<=mmax;m++){
+    const c=counts[m]||0,h=c/mxC*(H-B-30),x=L+(m-mmin)*bw;
+    const col=m>36?"#B4B2A9":(m<=24?"#0E7A5F":"#B4B2A9");
+    g+=`<rect x="${x}" y="${H-B-h}" width="${bw-1.5}" height="${h}" fill="${col}" opacity="0.85"/>`;
+  }
+  const x24=L+(24.5-mmin)*bw;
+  if(24.5>=mmin&&24.5<=mmax+1) g+=`<line x1="${x24}" y1="14" x2="${x24}" y2="${H-B+4}" stroke="#C43D2F" stroke-width="1.5" stroke-dasharray="5 3"/><text x="${x24}" y="${H-6}" text-anchor="middle" font-size="10" fill="#C43D2F">M24 bar</text>`;
+  for(let m=Math.ceil(mmin/6)*6;m<=Math.min(mmax,36);m+=6) g+=`<text x="${L+(m-mmin+0.5)*bw}" y="${H-B+14}" text-anchor="middle" font-size="9.5" fill="#6B7A74" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace">${m}</text>`;
+  g+="</svg>";
+  el("mcHist").innerHTML=g;
+  const med=[...bes].sort((a,b)=>a-b)[250];
+  el("mcStats").innerHTML=`Median breakeven: <b class="mono">${med<=36?("M"+med):">36"}</b> · P(≤36m): <b class="mono">${(100*p36).toFixed(0)}%</b> · runs shown: 500 (seeded, reproducible)`;
+  el("mcVerdict").innerHTML=`P(cumulative breakeven ≤ 24 months) = <span class="big ${p24>=0.8?'ok':p24>=0.5?'warn':'bad'}" style="font-size:22px">${(100*p24).toFixed(0)}%</span>`;
+}
+
+function narrateMC(){
+  const q=(arr,x)=>{const a=[...arr].sort((p,y)=>p-y);return a[Math.floor(x*(a.length-1))];};
+  const beC=mcRuns.map(r=>r.beCash||99), beO=mcRuns.map(r=>r.beOp||99);
+  const cum=mcRuns.map(r=>r.cum[35]), dd=mcRuns.map(r=>Math.min(...r.cum));
+  const uloss=mcRuns.map(r=>{let s=0;for(let i=30;i<36;i++)s+=r.unitLoss[i];return 100*s/6;});
+  const p24=beC.filter(b=>b<=24).length/beC.length;
+  const p36=beC.filter(b=>b<=36).length/beC.length;
+  const pLoss=cum.filter(v=>v<0).length/cum.length;
+  const medBEc=q(beC,0.5), medBEo=q(beO,0.5);
+  const p5c=q(cum,0.05)/1e6, p50c=q(cum,0.5)/1e6, p95c=q(cum,0.95)/1e6;
+  const worstDD=q(dd,0.05)/1e6, medDD=q(dd,0.5)/1e6;
+  const medLoss=q(uloss,0.5), p95Loss=q(uloss,0.95);
+  const M=v=>v<=36?("month "+v):"beyond month 36";
+  const peso=v=>(v<0?"−₱":"₱")+fmt(Math.abs(v),0)+"m";
+  const verdict = p24>=0.8 ? `<b class="ok">clears the CEO's 24-month bar comfortably</b>`
+    : p24>=0.5 ? `<b class="warn">clears the 24-month bar in most futures but not all</b>`
+    : p24>0 ? `<b class="bad">clears the 24-month bar in only a minority of futures</b>`
+    : `<b class="bad">does not clear the 24-month bar in this scenario</b>`;
+  el("mcNarrative").innerHTML =
+   `Running 500 randomized futures on the <b>${curScen}</b> scenario, the product ${verdict}. `+
+   `In the typical (median) future, the business recovers everything ever spent on it — on a cash basis — by <b>${M(medBEc)}</b>, `+
+   `and reaches operating (pre-tax) breakeven by <b>${M(medBEo)}</b>. `+
+   `Across all 500 futures, cumulative breakeven happens within 24 months <b>${(100*p24).toFixed(0)}%</b> of the time and within 36 months <b>${(100*p36).toFixed(0)}%</b> of the time. `+
+   `Three-year cumulative profit lands around <b>${peso(p50c)}</b> in the median case, ranging from <b>${peso(p5c)}</b> in the worst 1-in-20 outcome to <b>${peso(p95c)}</b> in the best. `+
+   `The product still ends year 3 in cumulative loss in <b>${(100*pLoss).toFixed(0)}%</b> of futures. `+
+   `The deepest funding hole before profits fill it back is about <b>${peso(medDD)}</b> in the typical case and as much as <b>${peso(worstDD)}</b> in the worst 1-in-20. `+
+   `Credit losses settle around <b>${medLoss.toFixed(1)}%</b> of billed volume in the median future and reach <b>${p95Loss.toFixed(1)}%</b> in the worst 1-in-20 — `+
+   (p95Loss>4 ? `so there is real risk of breaching the 4% loss ceiling.` : `comfortably inside the 4% loss ceiling.`)+
+   ` <span style="color:#6B7A74">Remember: this explores luck <em>around</em> the ${curScen} plan. Whether the plan itself is right — especially whether customers will transact at the 8% fee — is what the scenario buttons test.</span>`;
+}
+
+function xsell(){
+  const leads=R.profiles, N=36;
+  const leadsM36=leads[35];
+  const conv=P.premConv, ltv=P.premLTV, avoided=P.premCACavoided;
+  // conversions cumulative (leads * conversion rate); value uses LTV + avoided CAC
+  const conversions=leads.map(l=>l*conv);
+  const convM36=conversions[35];
+  // present value: value accrues beyond window; discount the pipeline modestly (2yr avg to realization)
+  const pvFactor=1/Math.pow(1+P.premDiscount,2);
+  const grossVal=convM36*(ltv+avoided);
+  const pvVal=grossVal*pvFactor;
+  // chart: leads area + conversions line, callouts
+  const mx=Math.max(...leads,1)*1.12;
+  const W=760,H=316,L=54,Rr=16,Tp=52,B=42;
+  const X=i=>L+(W-L-Rr)*i/(N-1), Y=v=>Tp+(H-Tp-B)*(1-v/mx);
+  const k=v=>(v/1000).toFixed(0)+"k";
+  let g=`<svg viewBox="0 0 ${W} ${H}" style="width:100%">`;
+  for(let j=0;j<=4;j++){const v=mx*j/4;g+=`<line x1="${L}" y1="${Y(v)}" x2="${W-Rr}" y2="${Y(v)}" stroke="#E3E5E0"/><text x="${L-6}" y="${Y(v)+3}" text-anchor="end" font-size="10" fill="#6B7A74">${(v/1000).toFixed(0)}k</text>`;}
+  let p1=`${X(0)},${Y(0)} `;for(let i=0;i<N;i++)p1+=`${X(i)},${Y(leads[i])} `;p1+=`${X(N-1)},${Y(0)}`;
+  g+=`<polygon points="${p1}" fill="#1E6F8C" opacity="0.28"/>`;
+  let ll="";for(let i=0;i<N;i++)ll+=`${i?'L':'M'}${X(i)},${Y(leads[i])} `;
+  g+=`<path d="${ll}" fill="none" stroke="#1E6F8C" stroke-width="1.8"/>`;
+  let cl="";for(let i=0;i<N;i++)cl+=`${i?'L':'M'}${X(i)},${Y(conversions[i])} `;
+  g+=`<path d="${cl}" fill="none" stroke="#0E7A5F" stroke-width="2" stroke-dasharray="0"/>`;
+  [6,12,18,24,30,36].forEach(m=>{const i=m-1;
+    g+=`<line x1="${X(i)}" y1="${Tp}" x2="${X(i)}" y2="${H-B}" stroke="#16261F" stroke-width="0.5" stroke-dasharray="3 3" opacity="0.4"/>`;
+    g+=`<circle cx="${X(i)}" cy="${Y(leads[i])}" r="3" fill="#1E6F8C"/>`;
+    g+=`<text x="${X(i)}" y="${Tp-18}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#16261F">M${m}</text>`;
+    g+=`<text x="${X(i)}" y="${Tp-6}" text-anchor="middle" font-size="9" fill="#1E6F8C">${k(leads[i])}<tspan fill="#6B7A74"> · </tspan><tspan fill="#0E7A5F">${k(conversions[i])}</tspan></text>`;
+  });
+  for(let m=6;m<=36;m+=6)g+=`<text x="${X(m-1)}" y="${H-8}" text-anchor="middle" font-size="10" fill="#6B7A74">M${m}</text>`;
+  g+=`<rect x="${L}" y="10" width="12" height="8" fill="#1E6F8C" opacity="0.5"/><text x="${L+16}" y="18" font-size="11">Cross-sell-ready leads</text>`;
+  g+=`<rect x="${L+150}" y="10" width="12" height="8" fill="#0E7A5F"/><text x="${L+166}" y="18" font-size="11">Conversions</text>`;
+  g+=`</svg>`;
+  el("xsChart").innerHTML=g;
+  // dials
+  const dials=[["premConv","Premium conversion rate","%"],["premLTV","Premium cardholder LTV","n"],["premCACavoided","Acq. cost avoided / convert","n"],["premDiscount","Discount rate","%"]];
+  el("xsDials").innerHTML=dials.map(([key,l,t])=>{
+    const s=SCHEMA.flatMap(x=>x[1]).find(x=>x[0]===key);
+    return `<div class="row"><label>${l}</label><input type="range" data-k="${key}" data-t="${t}" min="${s[2]}" max="${s[3]}" step="${s[4]}" value="${P[key]}"><span class="val mono" style="border:none;background:none" id="xd-${key}">${dispVal(P[key],t)}</span></div>`;
+  }).join("");
+  el("xsDials").querySelectorAll("input").forEach(inp=>inp.addEventListener("input",e=>{P[e.target.dataset.k]=parseFloat(e.target.value);syncPair(e.target.dataset.k);recompute();}));
+  dials.forEach(([key,,t])=>{const n=el("xd-"+key);if(n)n.textContent=dispVal(P[key],t);});
+  // value table
+  const peso=v=>"₱"+fmt(v/1e6,1)+"m";
+  const costPerLead=R.cum[35]<0? (-R.cum[35])/Math.max(leadsM36,1):0;
+  el("xsValue").innerHTML=`
+   <tr><td class="l">Cross-sell-ready leads by M36</td><td>${fmt(leadsM36)}</td></tr>
+   <tr><td class="l">Premium conversions (${(100*conv).toFixed(0)}%)</td><td>${fmt(convM36)}</td></tr>
+   <tr><td class="l">Value per convert (LTV + avoided CAC)</td><td>₱${fmt(ltv+avoided)}</td></tr>
+   <tr class="total"><td class="l">Gross pipeline value</td><td>${peso(grossVal)}</td></tr>
+   <tr><td class="l">Present value (discounted ~2 yrs)</td><td>${peso(pvVal)}</td></tr>
+   <tr><td class="l">— of which: avoided acquisition cost</td><td>${peso(convM36*avoided)}</td></tr>
+   <tr class="total"><td class="l">Implied uplift to product cum. NI</td><td>${(100*pvVal/Math.max(Math.abs(R.cum[35]),1)).toFixed(0)}%</td></tr>`;
+  el("xsNarrative").innerHTML=
+   `By month 36 the line has produced <b>${fmt(leadsM36)}</b> cross-sell-ready leads — customers with 6+ months of clean, full-payment history, already KYC'd and behaviour-scored inside the bank. `+
+   `At a <b>${(100*conv).toFixed(0)}%</b> conversion to a premium credit card, that is <b>${fmt(convM36)}</b> premium customers, each worth about <b>₱${fmt(ltv)}</b> in lifetime value plus <b>₱${fmt(avoided)}</b> of acquisition cost the bank never has to spend. `+
+   `Discounted, the pipeline is worth roughly <b>${peso(pvVal)}</b> — a number that sits <em>outside</em> the product's own P&L, on top of the ${R.cum[35]>=0?'profit':'result'} it already generates. `+
+   `The strategic point: the standalone product breaks even around month ${R.beCash||'—'}, but its real return is this pipeline of pre-qualified premium customers, manufactured at zero marginal acquisition cost. Against a market where a qualified premium prospect costs ₱2,000–5,000 to acquire cold, generating them as a byproduct of a self-funding product is the core of the investment case.`;
+  // ---- LTV basis build-up ----
+  const life=5, disc=P.premDiscount;
+  // reference annual-contribution components (illustrative market build; annuity-discounted over 'life')
+  const annFee=4500, interchange=5000, intMargin=4000; // per year
+  const annualContrib=annFee+interchange+intMargin;
+  const annuityFactor=(1-Math.pow(1+disc,-life))/disc; // PV of 1/yr for 'life' years
+  const impliedLTV=annualContrib*annuityFactor;
+  const bh=`<div style="font-size:12.5px;line-height:1.55;color:#16261F">
+    <p style="margin:0 0 8px">The default LTV is a market-linked build, editable on the slider above. It combines three annual profit streams a premium cardholder generates, held for ~${life} years and discounted at ${(100*disc).toFixed(0)}%:</p>
+    <table style="width:100%;border-collapse:collapse;font-size:12.5px">
+      <tr><th class="l">Component (per year)</th><th>₱ / yr</th><th class="l">Market basis</th></tr>
+      <tr><td class="l">Annual fee (net of waivers)</td><td>${fmt(annFee)}</td><td class="l">PH premium/gold card annual fees run ₱4,000–6,000+ (range ₱1,550 up to ₱30,000).</td></tr>
+      <tr><td class="l">Interchange on spend</td><td>${fmt(interchange)}</td><td class="l">~₱250–400k annual premium-cardholder spend × ~1.5% issuer share.</td></tr>
+      <tr><td class="l">Net interest margin on revolving</td><td>${fmt(intMargin)}</td><td class="l">Share of ~₱80k avg receivable (BSP, Jun-2025) at up to 24%/yr (BSP cap 2%/mo) less ~7% funding.</td></tr>
+      <tr class="total"><td class="l">Annual contribution</td><td>${fmt(annualContrib)}</td><td class="l"></td></tr>
+      <tr><td class="l">× discounted annuity factor (${life} yrs @ ${(100*disc).toFixed(0)}%)</td><td>${annuityFactor.toFixed(2)}×</td><td class="l"></td></tr>
+      <tr class="total"><td class="l">Implied lifetime value (raw build)</td><td>${fmt(impliedLTV)}</td><td class="l">The ₱${fmt(ltv)} default is set deliberately below this, as a conservative haircut on uncertain conversion-era spend and retention. Slider overrides.</td></tr>
+    </table>
+    <p style="margin:8px 0 0;color:#6B7A74">Separately, each convert avoids ₱${fmt(avoided)} of cold acquisition cost the bank would otherwise pay (~₱2,000–5,000 incl. incentives for a qualified prospect). Sources: BSP credit-card receivables data (Jun-2025: ₱1.04tn, up from ₱791bn); BSP interest-rate cap (2%/mo); published PH premium card annual fees. Figures are illustrative and fully editable.</p>
+  </div>`;
+  el("xsLtvBasis").innerHTML=bh;
+}
+// ===================== TIMED SHOCK TAB =====================
+const SHK_PRESETS={
+  off:   {credit:{on:false},demand:{on:false},orig:{on:false},cure:{on:false}},
+  credit:{credit:{on:true,peak:0.08},demand:{on:false},orig:{on:true},cure:{on:true}},
+  macro: {credit:{on:true,peak:0.08},demand:{on:true,trough:0.70},orig:{on:true},cure:{on:true}}
+};
+let SHK={
+  credit:{on:true, start:12,onset:0,hold:6,recov:6, peak:0.08},
+  demand:{on:false,start:12,onset:0,hold:6,recov:6, trough:0.70},
+  orig:  {on:true, start:12,onset:1,hold:6,recov:12,floor:0.0, tighten:1.0},
+  cure:  {on:true, start:12,onset:0,hold:6,recov:6, floor:0.50}
+};
+const SHK_SCHEMA=[
+  ["credit","Credit shock — loss level",[
+    ["peak","Peak terminal unit loss","%",0.02,0.20,0.005],
+    ["start","Starts at month","n",1,36,1],["hold","Months at full severity","n",0,24,1],
+    ["onset","Onset ramp (0 = instant)","n",0,6,1],["recov","Months to normalise","n",1,24,1]]],
+  ["orig","Origination pause",[
+    ["floor","New adds fall to (× base)","x",0,1,0.05],
+    ["start","Starts at month","n",1,36,1],["hold","Months paused","n",0,24,1],
+    ["onset","Taper to zero over","n",0,6,1],["recov","Slow re-ramp over","n",1,24,1],
+    ["tighten","Post-crisis approval tightening","x",0.3,1,0.05]]],
+  ["cure","Blocked-customer permanence",[
+    ["floor","Cure rate falls to (× base)","x",0.1,1,0.05],
+    ["start","Starts at month","n",1,36,1],["hold","Months suppressed","n",0,24,1],
+    ["onset","Onset ramp","n",0,6,1],["recov","Months to normalise","n",1,24,1]]],
+  ["demand","Demand shock (manual)",[
+    ["trough","Spending falls to (× base)","x",0.3,1,0.05],
+    ["start","Starts at month","n",1,36,1],["hold","Months at trough","n",0,24,1],
+    ["onset","Onset ramp","n",0,6,1],["recov","Months to normalise","n",1,24,1]]]
+];
+const SHK_HELP={credit:"Loss is targeted as a LEVEL, so it lands on exactly this % of billed regardless of when the shock hits.",
+  orig:"New acquisition stops while the crisis runs, then rebuilds. Acquisition spend stops too — an early, misleading saving.",
+  cure:"Fewer blocked customers recover; the rest age through to charge-off and are lost permanently.",
+  demand:"Suppresses spending by surviving customers. Independent timing, so demand can lead credit."};
+function shkPreset(n){
+  const p=SHK_PRESETS[n]; if(!p)return;
+  for(const k of ["credit","demand","orig","cure"]) Object.assign(SHK[k],p[k]||{});
+  buildShkControls(); shockTab();
+}
+function shkDisp(v,t){ return t==="%"?(100*v).toFixed(1):t==="x"?v.toFixed(2):String(Math.round(v)); }
+function buildShkControls(){
+  const g=el("shkControls"); if(!g)return; g.innerHTML="";
+  for(const [key,title,items] of SHK_SCHEMA){
+    const c=document.createElement("div"); c.className="card";
+    c.innerHTML=`<h3>${title}</h3>
+      <div class="irow"><div class="row"><label><b>Enable this dial</b></label>
+      <input type="checkbox" data-sk="${key}" data-sf="on" ${SHK[key].on?"checked":""} style="accent-color:var(--ok);width:16px;height:16px"></div>
+      <div class="help">${SHK_HELP[key]}</div></div>`+
+      items.map(([f,l,ty,mn,mx,st])=>`<div class="irow"><div class="row"><label>${l}</label>
+        <input type="range" data-sk="${key}" data-sf="${f}" data-st="${ty}" min="${mn}" max="${mx}" step="${st}" value="${SHK[key][f]}">
+        <input class="val" data-sk="${key}" data-sf="${f}" data-st="${ty}" value="${shkDisp(SHK[key][f],ty)}"></div></div>`).join("");
+    g.appendChild(c);
+  }
+  g.querySelectorAll("input[type=checkbox]").forEach(i=>i.addEventListener("change",e=>{
+    SHK[e.target.dataset.sk].on=e.target.checked; shockTab();}));
+  g.querySelectorAll("input[type=range]").forEach(i=>i.addEventListener("input",e=>{
+    const {sk,sf,st}=e.target.dataset; SHK[sk][sf]=parseFloat(e.target.value);
+    g.querySelectorAll(`[data-sk="${sk}"][data-sf="${sf}"]`).forEach(x=>{ if(x.type==="range")x.value=SHK[sk][sf]; else x.value=shkDisp(SHK[sk][sf],st); });
+    shockTab();}));
+  g.querySelectorAll(".val").forEach(i=>i.addEventListener("change",e=>{
+    const {sk,sf,st}=e.target.dataset; let v=parseFloat(e.target.value); if(isNaN(v))return;
+    if(st==="%")v/=100; SHK[sk][sf]=v;
+    g.querySelectorAll(`[data-sk="${sk}"][data-sf="${sf}"]`).forEach(x=>{ if(x.type==="range")x.value=v; else x.value=shkDisp(v,st); });
+    shockTab();}));
+}
+function shkAnyOn(){ return ["credit","demand","orig","cure"].some(k=>SHK[k].on); }
+function shkWindow(){
+  let a=99,b=0; for(const k of ["credit","demand","orig","cure"]) if(SHK[k].on){
+    a=Math.min(a,SHK[k].start); b=Math.max(b,SHK[k].start+(SHK[k].onset||0)+SHK[k].hold+SHK[k].recov-1);}
+  return a>b?null:[a,Math.min(b,36)];
+}
+function shockTab(){
+  if(!el("shkControls"))return;
+  const on=shkAnyOn();
+  const B=simulate(P), S=on?simulate(P,{timed:SHK}):B;
+  // ---- shock path chart ----
+  const W=760,H=230,L=52,Rr=90,Tp=16,Bt=28,pw=W-L-Rr,ph=H-Tp-Bt;
+  const X=i=>L+pw*i/35, Y=v=>Tp+ph*(1-v);
+  const win=shkWindow();
+  let g=`<svg viewBox="0 0 ${W} ${H}" style="width:100%">`;
+  if(win) g+=`<rect x="${X(win[0]-1)}" y="${Tp}" width="${Math.max(X(win[1]-1)-X(win[0]-1),2)}" height="${ph}" fill="#C43D2F" opacity="0.07"/>`;
+  for(let k=0;k<=4;k++){const v=k/4;g+=`<line x1="${L}" y1="${Y(v)}" x2="${W-Rr}" y2="${Y(v)}" stroke="#E3E5E0"/>
+    <text x="${L-6}" y="${Y(v)+4}" text-anchor="end" font-size="10" fill="#6B7A74">${(100*v).toFixed(0)}%</text>`;}
+  for(let m=6;m<=36;m+=6) g+=`<text x="${X(m-1)}" y="${H-8}" text-anchor="middle" font-size="10" fill="#6B7A74">M${m}</text>`;
+  const maxLoss=Math.max(0.10,SHK.credit.peak*1.1);
+  const paths=[];
+  if(on&&S.shkCredit) paths.push({lab:"Loss level",col:"#C43D2F",d:S.unitLoss.map(v=>Math.min(1,v/maxLoss)),note:`0–${(100*maxLoss).toFixed(0)}% scale`});
+  if(on&&SHK.orig.on) paths.push({lab:"New adds",col:"#0E7A5F",d:S.shkOrigMult.map(v=>Math.min(1,v))});
+  if(on&&SHK.cure.on) paths.push({lab:"Cure rate",col:"#C98A12",d:S.shkCureMult.map(v=>Math.min(1,v))});
+  if(on&&SHK.demand.on) paths.push({lab:"Demand",col:"#2F6FC4",d:S.shkDemandMult.map(v=>Math.min(1,v))});
+  paths.forEach((p,idx)=>{
+    g+=`<polyline fill="none" stroke="${p.col}" stroke-width="2" points="${p.d.map((v,i)=>X(i)+","+Y(v)).join(" ")}"/>`;
+    g+=`<text x="${W-Rr+8}" y="${Tp+14+idx*16}" font-size="11" fill="${p.col}">${p.lab}</text>`;
+  });
+  if(!on) g+=`<text x="${L+pw/2}" y="${Tp+ph/2}" text-anchor="middle" font-size="12" fill="#6B7A74">No dial enabled — pick a preset above</text>`;
+  g+="</svg>";
+  el("shkPaths").innerHTML=g;
+  // ---- KPIs ----
+  const beTxt=(v)=>v==null?">36":"M"+v;
+  const dd=(a,b)=>{const d=a-b;return (d>=0?"+":"")+fmt(d/1e6)+"m";};
+  const kp=[
+    ["Breakeven · net cash",beTxt(S.beCash),"base "+beTxt(B.beCash),S.beCash==null||(B.beCash!=null&&S.beCash>B.beCash)?"bad":"ok"],
+    ["Breakeven · sustained",beTxt(S.beCashSust),"base "+beTxt(B.beCashSust),S.beCashSust==null||(B.beCashSust!=null&&S.beCashSust>B.beCashSust)?"bad":"ok"],
+    ["Cum. profit · M36","₱"+fmt(S.cum[35]/1e6)+"m",dd(S.cum[35],B.cum[35])+" vs base",S.cum[35]<B.cum[35]?"bad":"ok"],
+    ["Peak drawdown","₱"+fmt(S.peakDD/1e6)+"m",dd(S.peakDD,B.peakDD)+" vs base",S.peakDD<B.peakDD?"bad":"ok"],
+    ["Net active · M36",fmt(S.netActive[35]),fmt(S.netActive[35]-B.netActive[35])+" vs base",S.netActive[35]<B.netActive[35]?"bad":"ok"],
+    ["Charged off · M36",fmt(S.chargedOffCumAcct[35]),fmt(S.chargedOffCumAcct[35]-B.chargedOffCumAcct[35])+" vs base",S.chargedOffCumAcct[35]>B.chargedOffCumAcct[35]?"bad":"ok"]
+  ];
+  el("shkKpis").innerHTML=kp.map(([l,n,s,c])=>`<div class="v"><div class="l">${l}</div><div class="n ${c}">${n}</div><div class="s">${s}</div></div>`).join("");
+  // ---- charts ----
+  lineChart(el("shkCumChart"),[{data:B.cum,color:"#9AA6A0",dash:"4 4",label:"Base"},{data:S.cum,color:"#C43D2F",label:"Shocked"}],{h:250,zero:true});
+  lineChart(el("shkActChart"),[{data:B.netActive,color:"#9AA6A0",dash:"4 4",label:"Base"},{data:S.netActive,color:"#C43D2F",label:"Shocked"}],{h:250});
+  // ---- narrative ----
+  if(!on){ el("shkLag").textContent=""; el("shkNarrative").innerHTML="Enable a dial or choose a preset to model a timed crisis."; return; }
+  const cs=SHK.credit, coPeak=S.co.indexOf(Math.max(...S.co))+1;
+  el("shkLag").innerHTML=`<b>Why the damage lands late:</b> delinquency spikes the month the shock hits, but the six delinquency buckets mean cash charge-offs peak around <b>M${coPeak}</b> — while the statutory (PFRS 9) provision bites immediately. The two bases will diverge sharply across the window.`;
+  const lostAdds=B.cumGross[35]-S.cumGross[35];
+  const acqSaved=(B.cac.reduce((a,b)=>a+b,0)+B.bureauC.reduce((a,b)=>a+b,0)+B.kycC.reduce((a,b)=>a+b,0))-(S.cac.reduce((a,b)=>a+b,0)+S.bureauC.reduce((a,b)=>a+b,0)+S.kycC.reduce((a,b)=>a+b,0));
+  el("shkNarrative").innerHTML=
+   `A crisis beginning <b>M${cs.start}</b>`+(cs.on?` drives terminal unit loss to <b>${(100*cs.peak).toFixed(1)}%</b> of billed for ${cs.hold} month${cs.hold===1?"":"s"}, normalising over ${cs.recov}`:``)+`. `+
+   (SHK.orig.on?`Acquisition is paused, costing <b>${fmt(lostAdds)}</b> customers who are never onboarded but saving <b>₱${fmt(acqSaved/1e6)}m</b> of acquisition spend — the saving arrives immediately while the lost revenue bleeds out for years, which is why the early months look deceptively mild. `:``)+
+   (SHK.cure.on?`Cure rates fall to ${(100*SHK.cure.floor).toFixed(0)}% of normal, so blocked customers stop recovering and exit permanently — charge-offs rise by <b>${fmt(S.chargedOffCumAcct[35]-B.chargedOffCumAcct[35])}</b> accounts. `:``)+
+   (SHK.demand.on?`Surviving customers cut spending to ${(100*SHK.demand.trough).toFixed(0)}% of normal. `:``)+
+   `Cumulative profit at M36 lands at <b>₱${fmt(S.cum[35]/1e6)}m</b> against <b>₱${fmt(B.cum[35]/1e6)}m</b> in the base case, and the funding hole deepens from ₱${fmt(B.peakDD/1e6)}m to <b>₱${fmt(S.peakDD/1e6)}m</b> — that widening drawdown, not the profit line, is the number to take to the board.`;
+}
+
+function recompute(){
+  R = simulate(P);
+  mcRuns=null; el("mcVerdict").textContent="Inputs changed — press run to re-simulate.";
+  verdict(); dash(); funnel(); ue(); pnl(); xsell(); shockTab();
+}
+el("ueMonth")?.addEventListener("change",ue);
+function startPage(){
+  const tabs=[
+   ["Inputs","Every editable assumption in one place, grouped by theme (pricing, funnel, costs, cross-sell). Each has a short note explaining it. Change anything here and the whole cockpit updates."],
+   ["Dashboard","The headline picture: cumulative income on three bases (operating, cash, statutory) with breakeven markers, plus monthly revenue vs cost. Start here after Inputs."],
+   ["Funnel","How customers are acquired — the six-stage funnel for both channels (own base and open market), the activation ramp, and the net-active user base after churn and delinquency."],
+   ["Unit economics","The per-\u20b1100-billed ledger: every revenue and cost line, the contribution margin, and the credit-loss buffer. This is where the '8% fee absorbs a lot of loss' story is proven."],
+   ["P&L","The full itemised profit &amp; loss, monthly and by year, on both management (cash) and statutory (PFRS 9) bases."],
+   ["Cross-sell","The strategic prize: leads with clean payment history, how many convert to premium products, and the market-linked value of that pipeline — shown separately from the product's own P&L."],
+   ["Monte Carlo","500 randomised futures showing the range of outcomes, not just the central case. Press \u2018Run\u2019 and read the probability of breaking even within 24 months."]];
+  el("startTabs").innerHTML=tabs.map(([n,d])=>`<div style="padding:5px 0;border-bottom:1px solid var(--hair)"><b>${n}.</b> ${d}</div>`).join("");
+  const sens=[
+   ["Demand (usage per customer)","bad","The single biggest risk. Halving it never breaks even; it also has no offsetting benefit. Everything hinges on willingness to pay the 8% fee."],
+   ["Processing fee %","warn","The revenue engine. Small changes move breakeven sharply — but raising it may itself suppress demand, so the two must be considered together."],
+   ["Credit-check pass rates","warn","Tighter approval means a smaller, cleaner book but higher bureau cost per funded customer. Trades scale and cost against credit quality."],
+   ["Unit loss / loss multiplier","ok","Matters, but the product is resilient here — it takes a large, sustained loss increase to threaten viability."],
+   ["Open-market size &amp; ramp","warn","Governs how fast the book scales and how much high-loss volume arrives early. The main growth-vs-risk timing lever."],
+   ["Fixed opex at scale","warn","A pure cost drag. Keep it lean through the ramp or breakeven slips regardless of how good the product economics are."]];
+  el("startSensitive").innerHTML=sens.map(([n,c,d])=>`<div style="padding:4px 0"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--${c});margin-right:7px;vertical-align:middle"></span><b>${n}</b> — ${d}</div>`).join("");
+}
+try{
+startPage();
+buildScen(); buildNav(); buildInputs(); buildShkControls(); showTab(); recompute();
+el("mcbtn").onclick=runMC;
+el("ueMonth").addEventListener("change",ue);
+}catch(err){ if(window.__cockpitError) window.__cockpitError((err&&err.message)||String(err)); throw err; }
+</script>
+</body>
+</html>
