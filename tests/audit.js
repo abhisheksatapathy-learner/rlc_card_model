@@ -61,5 +61,12 @@ console.log('\n=== TEST 8: MONEY-SIDE SANITY (unchanged lines) ===');
 approx(r.beCash,24,0,'base-case cash breakeven still M24');
 approx(r.cum[last]/1e6,242.6,0.01,'cumulative NI M36 ~ P243m');
 
+console.log('\n=== TEST 9: TIMED SHOCK OFF BY DEFAULT ===');
+// CLAUDE.md non-negotiable: the timed shock lives only in the optional `shocks`
+// argument to simulate(). If it leaked into DEFAULTS every validation target would
+// move. Verify simulate(DEFAULTS) emits no shk* keys.
+const shkKeys=Object.keys(r).filter(k=>k.startsWith('shk'));
+approx(shkKeys.length,0,0,'simulate(DEFAULTS) emits no shk* keys ('+(shkKeys.slice(0,5).join(',')||'none')+')');
+
 console.log('\n'+(fails===0?'ALL CHECKS PASSED':fails+' CHECK(S) FAILED'));
 process.exit(fails?1:0);
