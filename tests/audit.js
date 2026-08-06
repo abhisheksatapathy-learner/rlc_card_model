@@ -57,9 +57,15 @@ approx(hc.churnedCumAcct[last]>r.churnedCumAcct[last]?1:0,1,0,'higher churn -> m
 let w2=0;for(let i=0;i<T;i++){const rhs=hc.goodAcct[i]+hc.blockedAcct[i]+hc.churnedCumAcct[i]+hc.chargedOffCumAcct[i];w2=Math.max(w2,Math.abs(hc.cumGross[i]-rhs)/(hc.cumGross[i]||1));}
 approx(w2,0,1e-9,'conservation holds under 5% churn');
 
-console.log('\n=== TEST 8: MONEY-SIDE SANITY (unchanged lines) ===');
-approx(r.beCash,24,0,'base-case cash breakeven still M24');
-approx(r.cum[last]/1e6,242.6,0.01,'cumulative NI M36 ~ P243m');
+console.log('\n=== TEST 8: MONEY-SIDE SANITY ===');
+// Milestone 2 (fee -> interchange swap, unchanged product size): revenue drops from an 8%
+// take on billed volume to ~1.75% interchange, and there is no interest income until
+// Milestone 3. The model is intentionally unprofitable in this state — assert that honestly
+// rather than patch these targets to keep the old (pre-swap) numbers passing.
+approx(r.beCash===null?1:0,1,0,'no cash breakeven inside 36 months (beCash='+r.beCash+')');
+approx(r.beStat===null?1:0,1,0,'no statutory breakeven inside 36 months (beStat='+r.beStat+')');
+approx(r.beOp===null?1:0,1,0,'no operating breakeven inside 36 months (beOp='+r.beOp+')');
+approx(r.cum[last]/1e6,-669.04,0.01,'cumulative NI M36 ~ -P669m (interchange alone does not cover costs)');
 
 console.log('\n=== TEST 9: TIMED SHOCK OFF BY DEFAULT ===');
 // CLAUDE.md non-negotiable: the timed shock lives only in the optional `shocks`

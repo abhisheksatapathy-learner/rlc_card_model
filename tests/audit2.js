@@ -4,15 +4,15 @@ const approx=(a,b,tol,m)=>{const d=Math.abs(a-b);const rel=d/(Math.abs(b)||1);if
 const r=simulate(DEFAULTS); const T=36,last=35;
 
 console.log('=== MONEY TEST A: revenue components sum to total ===');
-let w=0;for(let i=0;i<T;i++){const s=r.revFee[i]+r.revConv[i]+r.revIchg[i]+r.emiInt[i]+r.penColl[i];w=Math.max(w,Math.abs(s-r.revTot[i])/(r.revTot[i]||1));}
-approx(w,0,1e-9,'revFee+conv+ichg+emiInt+penColl == revTot (worst rel '+w.toExponential(1)+')');
+let w=0;for(let i=0;i<T;i++){const s=r.revConv[i]+r.revIchg[i]+r.emiInt[i]+r.penColl[i];w=Math.max(w,Math.abs(s-r.revTot[i])/(r.revTot[i]||1));}
+approx(w,0,1e-9,'revConv+revIchg+emiInt+penColl == revTot (worst rel '+w.toExponential(1)+')');
 
 console.log('\n=== MONEY TEST B: pretax identity ===');
 w=0;for(let i=0;i<T;i++){const p=r.revTot[i]-r.grt[i]-r.cof[i]-r.ncl[i]-r.fraud[i]-r.opex[i];w=Math.max(w,Math.abs(p-r.pretax[i])/(Math.abs(r.pretax[i])||1));}
 approx(w,0,1e-9,'revTot-grt-cof-ncl-fraud-opex == pretax');
 
 console.log('\n=== MONEY TEST C: opex components sum ===');
-w=0;for(let i=0;i<T;i++){const o=r.cac[i]+r.bureauC[i]+r.kycC[i]+r.svcC[i]+r.txnC[i]+r.collC[i]+r.payC[i]+r.fxC[i];w=Math.max(w,Math.abs(o-r.opex[i])/(r.opex[i]||1));}
+w=0;for(let i=0;i<T;i++){const o=r.cac[i]+r.bureauC[i]+r.kycC[i]+r.svcC[i]+r.txnC[i]+r.collC[i]+r.payC[i]+r.fixC[i]+r.schemeC[i];w=Math.max(w,Math.abs(o-r.opex[i])/(r.opex[i]||1));}
 approx(w,0,1e-9,'all opex lines == opex total');
 
 console.log('\n=== MONEY TEST D: NCL = chargeoffs - recoveries + emiDefaults ===');
@@ -45,8 +45,8 @@ const r2=simulate(DEFAULTS);
 approx(r2.cum[last],r.cum[last],0,'deterministic re-run identical');
 
 console.log('\n=== MONEY TEST J: monotonic response checks ===');
-const hiFee=simulate(Object.assign({},DEFAULTS,{fee:0.12}));
-approx(hiFee.revFee[last]>r.revFee[last]?1:0,1,0,'higher fee -> higher fee revenue');
+const hiIchg=simulate(Object.assign({},DEFAULTS,{ichgDom:0.03}));
+approx(hiIchg.revIchg[last]>r.revIchg[last]?1:0,1,0,'higher ichgDom -> higher revIchg');
 const hiLoss=simulate(Object.assign({},DEFAULTS,{lossMult:2}));
 approx(hiLoss.ncl[last]>r.ncl[last]?1:0,1,0,'higher loss mult -> higher NCL');
 approx(hiLoss.cum[last]<r.cum[last]?1:0,1,0,'higher losses -> lower cumulative profit');

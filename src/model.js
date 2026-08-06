@@ -2,7 +2,10 @@
 const CURVES = {"act": [0.8, 0.68, 0.62, 0.6, 0.58, 0.56, 0.5533, 0.5467, 0.54, 0.5333, 0.5267, 0.52, 0.5167, 0.5133, 0.51, 0.5067, 0.5033, 0.5, 0.4967, 0.4933, 0.49, 0.4867, 0.4833, 0.48, 0.4783, 0.4767, 0.475, 0.4733, 0.4717, 0.47, 0.4683, 0.4667, 0.465, 0.4633, 0.4617, 0.46], "bil": [0.45, 0.5, 0.55, 0.5667, 0.5833, 0.6, 0.6033, 0.6067, 0.61, 0.6133, 0.6167, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62], "mat": [0.55, 0.75, 0.95, 1.05, 1.125, 1.2, 1.183, 1.167, 1.15, 1.1, 1.05, 1.0, 0.992, 0.983, 0.975, 0.967, 0.958, 0.95, 0.945, 0.94, 0.935, 0.93, 0.925, 0.92, 0.918, 0.917, 0.915, 0.913, 0.912, 0.91, 0.908, 0.907, 0.905, 0.903, 0.902, 0.9], "cal": [0.85, 0.86, 0.87, 0.88, 0.89, 0.9, 0.917, 0.933, 0.95, 0.967, 0.983, 1.0, 1.008, 1.017, 1.025, 1.033, 1.042, 1.05, 1.058, 1.067, 1.075, 1.083, 1.092, 1.1, 1.103, 1.107, 1.11, 1.113, 1.117, 1.12, 1.125, 1.13, 1.135, 1.14, 1.145, 1.15], "sea": [0.88, 0.92, 0.97, 0.98, 1.02, 1.06, 0.98, 1.0, 1.02, 1.04, 1.1, 1.28]};
 
 const DEFAULTS = {
-  fee: 0.08, pen: 0.08, retro: 0.0, ichg: 0.001, floatm: 1.2, dst: 0.0075,
+  // Card interchange (Milestone 2 — replaces the RLC's 8% processing fee at unchanged
+  // product size). PLACEHOLDER values pending real scheme/network calibration.
+  ichgDom: 0.0175, ichgIntl: 0.0120, intlShare: 0.06, schemeBps: 0.0013, schemeTxnFee: 1.50,
+  floatm: 1.2, dst: 0.0075,
   emiRate: 0.03, convFee: 0.05, t3: 0.45, plannedEmi: 0.10, dPl: 0.04, dCu: 0.12,
   ulOwn: 0.025, ulOpen: 0.04,
   phiC: 0.42, phiE: 0.18, hzC: 0.22, hzE: 0.09, rec: 0.08, recLag: 6,
@@ -12,7 +15,9 @@ const DEFAULTS = {
   limStart: 5000, limStep: 1.25, limElig: 0.50, limFreq: 3, limCap: 20000,
   cof: 0.07, buf: 1.05,
   svc: 22, txnCost: 3, txnPer: 4, collRate: 0.035, instapay: 9, kyc: 55,
-  fxStart: 4000000, fxEnd: 12000000, fxRamp: 24,
+  // fix* = FIXED operating cost (team, tech, overhead), not foreign exchange. fx* is
+  // reserved for genuine FX from Milestone 4 onward — do not reuse it here.
+  fixStart: 4000000, fixEnd: 12000000, fixRamp: 24,
   grt: 0.05, cit: 0.25,
   fraudOwn: 0.001, fraudOm: 0.004,
   eclDQ: [0.25, 0.45, 0.60, 0.75, 0.85, 0.92], eclEmi: 0.06, eclFloat: 0.01,
@@ -115,8 +120,8 @@ function simulate(P, shocks) {
   const out = { billed: M(), billedOm: M(), actives: M(), activesOm: M(), stmt: M(), lossP: M(), dqIn: M(),
     dqTot: M(), co: M(), recov: M(), cureF: M(), cureE: M(), penPool: M(), penColl: M(),
     emiOrig: M(), emiInt: M(), emiPrin: M(), emiDef: M(), emiOut: M(), floatA: M(), assets: M(),
-    revFee: M(), revConv: M(), revIchg: M(), revTot: M(), grt: M(), cof: M(), ncl: M(), fraud: M(),
-    cac: M(), bureauC: M(), kycC: M(), svcC: M(), txnC: M(), collC: M(), payC: M(), fxC: M(), opex: M(),
+    revConv: M(), revIchg: M(), revTot: M(), grt: M(), cof: M(), ncl: M(), fraud: M(),
+    cac: M(), bureauC: M(), kycC: M(), svcC: M(), txnC: M(), collC: M(), payC: M(), fixC: M(), schemeC: M(), opex: M(),
     pretax: M(), ni: M(), cum: M(), ecl: M(), prov: M(), niStat: M(), cumStat: M(),
     newAcc: tot.slice(), ownOrig: own, omOrig: om, profiles: M(), unitLoss: M(), cumOp: M(),
     grossAdd: M(), netActive: M(), blockedAcct: M(), goodAcct: M(), cumGross: M(), netAdd: M(),
@@ -153,8 +158,8 @@ function simulate(P, shocks) {
     }
     const lossP = lossP0 * lossMultT;
     const actShare = openSurv > 0 ? actives / openSurv : 0;   // account-weighted transacting share
-    const stmt = billed * (1 + P.fee);
-    let dqIn = lossP * (1 + P.fee) / ((1 - P.phiC - P.phiE) + P.phiE * P.dCu);
+    const stmt = billed;
+    let dqIn = lossP / ((1 - P.phiC - P.phiE) + P.phiE * P.dCu);
     dqIn = Math.max(0, dqIn * (1 + (sh.dqShift || 0)));
 
     // Cure hazards, time-varying under the timed shock. Suppressing cures IS the mechanism by which
@@ -170,8 +175,11 @@ function simulate(P, shocks) {
     const nd = [dqIn, 0, 0, 0, 0, 0];
     for (let k = 5; k >= 1; k--) nd[k] = dq[k - 1] * (1 - hzCt - hzEt);
     dq = nd;
-    const penColl = penPool * hzCt;
-    penPool = penPool * (1 - hzCt - hzEt) + dq.reduce((a, b) => a + b, 0) * P.pen + dqIn * P.pen * P.retro;
+    // Late fees arrive in Milestone 4, penalty APR in Milestone 3. P.pen/P.retro no longer
+    // exist (referencing them would give NaN here) — penPool/penColl compute to a literal
+    // zero, but the output arrays are kept so the key set stays stable.
+    const penColl = 0;
+    penPool = 0;
     coHist.push(co);
     const recov = t > P.recLag ? coHist[t - 1 - P.recLag] * P.rec : 0;
 
@@ -188,10 +196,9 @@ function simulate(P, shocks) {
     emiOut = Math.max(0, emiOut + emiOrig - emiPrin - emiDef);
 
     // revenue
-    const revFee = (stmt - dqIn) / (1 + P.fee) * P.fee + cureF / (1 + P.fee) * P.fee;
     const revConv = (planned + cureE) * P.convFee;
-    const revIchg = billed * P.ichg;
-    const revTot = revFee + revConv + revIchg + emiInt + penColl;
+    const revIchg = billed * ((1 - P.intlShare) * P.ichgDom + P.intlShare * P.ichgIntl);
+    const revTot = revConv + revIchg + emiInt + penColl;
 
     // assets & costs
     const floatA = stmt * P.floatm;
@@ -205,8 +212,9 @@ function simulate(P, shocks) {
     const kycC = tot[t - 1] * P.kyc;
     const svcC = actives * P.svc, txnC = actives * P.txnPer * P.txnCost;
     const collC = dqTot * P.collRate, payC = activesOm * P.instapay;
-    const fxC = P.fxStart + (P.fxEnd - P.fxStart) * Math.min((t - 1) / P.fxRamp, 1);
-    const opex = cac + bureauC + kycC + svcC + txnC + collC + payC + fxC;
+    const fixC = P.fixStart + (P.fixEnd - P.fixStart) * Math.min((t - 1) / P.fixRamp, 1);
+    const schemeC = billed * P.schemeBps + actives * P.txnPer * P.schemeTxnFee;
+    const opex = cac + bureauC + kycC + svcC + txnC + collC + payC + fixC + schemeC;
     const grt = revTot * P.grt;
     const pretax = revTot - grt - cof - ncl - fraud - opex;
     const ni = pretax - Math.max(pretax, 0) * P.cit;
@@ -250,10 +258,10 @@ function simulate(P, shocks) {
     out.penPool[i] = penPool; out.penColl[i] = penColl;
     out.emiOrig[i] = emiOrig; out.emiInt[i] = emiInt; out.emiPrin[i] = emiPrin; out.emiDef[i] = emiDef; out.emiOut[i] = emiOut;
     out.floatA[i] = floatA; out.assets[i] = assets;
-    out.revFee[i] = revFee; out.revConv[i] = revConv; out.revIchg[i] = revIchg; out.revTot[i] = revTot;
+    out.revConv[i] = revConv; out.revIchg[i] = revIchg; out.revTot[i] = revTot;
     out.grt[i] = grt; out.cof[i] = cof; out.ncl[i] = ncl; out.fraud[i] = fraud;
     out.cac[i] = cac; out.bureauC[i] = bureauC; out.kycC[i] = kycC; out.svcC[i] = svcC; out.txnC[i] = txnC;
-    out.collC[i] = collC; out.payC[i] = payC; out.fxC[i] = fxC; out.opex[i] = opex;
+    out.collC[i] = collC; out.payC[i] = payC; out.fixC[i] = fixC; out.schemeC[i] = schemeC; out.opex[i] = opex;
     out.pretax[i] = pretax; out.ni[i] = ni; out.cum[i] = (i ? out.cum[i - 1] : 0) + ni;
     out.cumOp[i] = (i ? out.cumOp[i - 1] : 0) + pretax;
     out.ecl[i] = ecl; out.prov[i] = prov; out.niStat[i] = niStat; out.cumStat[i] = (i ? out.cumStat[i - 1] : 0) + niStat;

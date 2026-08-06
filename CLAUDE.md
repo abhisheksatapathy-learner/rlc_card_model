@@ -128,3 +128,29 @@ no `DEFAULTS` have changed.
 - `Makefile` and `make.ps1` duplicate the same command sequence. This is a drift risk in a
   repo whose known failure mode is exactly artifacts falling out of sync — if you change one,
   change the other.
+
+## Milestone 2 state (fee -> interchange, unchanged product size)
+
+The RLC's 8% processing fee is gone. Revenue is now real card interchange (`ichgDom`,
+`ichgIntl`, `intlShare`, `schemeBps`, `schemeTxnFee` — all PLACEHOLDER, pending scheme
+calibration), with a new `schemeC` cost line for Visa/Mastercard assessment and switching
+fees. `pen`/`retro` are also gone; `penPool`/`penColl` are kept as zero-valued output arrays
+for key-set stability.
+
+- **The model is intentionally unprofitable between M2 and M3.** Interchange (~1.75%) is much
+  smaller than the retired 8% fee, and there is no interest income yet — that arrives with
+  revolving APR in Milestone 3. `beCash`/`beStat`/`beOp` are `null` (no in-horizon breakeven)
+  and cumulative NI at M36 is negative. This is the expected, correct state of an in-progress
+  swap — do not read it as a broken model or "fix" it by re-adding fee-like revenue.
+- **`fix*` means fixed operating cost** (`fixStart`/`fixEnd`/`fixRamp`/`fixC` — team, tech,
+  overhead). **`fx*` is reserved for genuine foreign exchange**, arriving Milestone 4. Do not
+  reuse `fx*` for anything else.
+- **Cockpit narrative copy still tells the old RLC 8%-fee story** (e.g. the unit-economics
+  framing paragraph, the Monte Carlo note, the Unit economics tab description, the risk
+  register). It was left as-is deliberately — rewriting it is scheduled for Milestone 6, once
+  the product story has stabilized. Don't treat stale narrative text as a bug to fix in the
+  meantime.
+- Excel (`build/build_v2_p1.py`) still hardcodes the retired `fee`/`pen`/`retro`/`ichg`/
+  `fxStart`/`fxEnd`/`fxRamp` rows — expected, since Excel is out of scope for this milestone.
+  `tests/check_consistency.py` CHECK 2 allowlists this explicitly (`BUILDER_KEYS_NOT_IN_DEFAULTS`)
+  rather than silently skipping it, so the gap stays visible until Excel is brought current.

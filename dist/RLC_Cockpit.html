@@ -256,7 +256,10 @@ window.addEventListener("unhandledrejection",function(e){window.__cockpitError("
 const CURVES = {"act": [0.8, 0.68, 0.62, 0.6, 0.58, 0.56, 0.5533, 0.5467, 0.54, 0.5333, 0.5267, 0.52, 0.5167, 0.5133, 0.51, 0.5067, 0.5033, 0.5, 0.4967, 0.4933, 0.49, 0.4867, 0.4833, 0.48, 0.4783, 0.4767, 0.475, 0.4733, 0.4717, 0.47, 0.4683, 0.4667, 0.465, 0.4633, 0.4617, 0.46], "bil": [0.45, 0.5, 0.55, 0.5667, 0.5833, 0.6, 0.6033, 0.6067, 0.61, 0.6133, 0.6167, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62], "mat": [0.55, 0.75, 0.95, 1.05, 1.125, 1.2, 1.183, 1.167, 1.15, 1.1, 1.05, 1.0, 0.992, 0.983, 0.975, 0.967, 0.958, 0.95, 0.945, 0.94, 0.935, 0.93, 0.925, 0.92, 0.918, 0.917, 0.915, 0.913, 0.912, 0.91, 0.908, 0.907, 0.905, 0.903, 0.902, 0.9], "cal": [0.85, 0.86, 0.87, 0.88, 0.89, 0.9, 0.917, 0.933, 0.95, 0.967, 0.983, 1.0, 1.008, 1.017, 1.025, 1.033, 1.042, 1.05, 1.058, 1.067, 1.075, 1.083, 1.092, 1.1, 1.103, 1.107, 1.11, 1.113, 1.117, 1.12, 1.125, 1.13, 1.135, 1.14, 1.145, 1.15], "sea": [0.88, 0.92, 0.97, 0.98, 1.02, 1.06, 0.98, 1.0, 1.02, 1.04, 1.1, 1.28]};
 
 const DEFAULTS = {
-  fee: 0.08, pen: 0.08, retro: 0.0, ichg: 0.001, floatm: 1.2, dst: 0.0075,
+  // Card interchange (Milestone 2 — replaces the RLC's 8% processing fee at unchanged
+  // product size). PLACEHOLDER values pending real scheme/network calibration.
+  ichgDom: 0.0175, ichgIntl: 0.0120, intlShare: 0.06, schemeBps: 0.0013, schemeTxnFee: 1.50,
+  floatm: 1.2, dst: 0.0075,
   emiRate: 0.03, convFee: 0.05, t3: 0.45, plannedEmi: 0.10, dPl: 0.04, dCu: 0.12,
   ulOwn: 0.025, ulOpen: 0.04,
   phiC: 0.42, phiE: 0.18, hzC: 0.22, hzE: 0.09, rec: 0.08, recLag: 6,
@@ -266,7 +269,9 @@ const DEFAULTS = {
   limStart: 5000, limStep: 1.25, limElig: 0.50, limFreq: 3, limCap: 20000,
   cof: 0.07, buf: 1.05,
   svc: 22, txnCost: 3, txnPer: 4, collRate: 0.035, instapay: 9, kyc: 55,
-  fxStart: 4000000, fxEnd: 12000000, fxRamp: 24,
+  // fix* = FIXED operating cost (team, tech, overhead), not foreign exchange. fx* is
+  // reserved for genuine FX from Milestone 4 onward — do not reuse it here.
+  fixStart: 4000000, fixEnd: 12000000, fixRamp: 24,
   grt: 0.05, cit: 0.25,
   fraudOwn: 0.001, fraudOm: 0.004,
   eclDQ: [0.25, 0.45, 0.60, 0.75, 0.85, 0.92], eclEmi: 0.06, eclFloat: 0.01,
@@ -369,8 +374,8 @@ function simulate(P, shocks) {
   const out = { billed: M(), billedOm: M(), actives: M(), activesOm: M(), stmt: M(), lossP: M(), dqIn: M(),
     dqTot: M(), co: M(), recov: M(), cureF: M(), cureE: M(), penPool: M(), penColl: M(),
     emiOrig: M(), emiInt: M(), emiPrin: M(), emiDef: M(), emiOut: M(), floatA: M(), assets: M(),
-    revFee: M(), revConv: M(), revIchg: M(), revTot: M(), grt: M(), cof: M(), ncl: M(), fraud: M(),
-    cac: M(), bureauC: M(), kycC: M(), svcC: M(), txnC: M(), collC: M(), payC: M(), fxC: M(), opex: M(),
+    revConv: M(), revIchg: M(), revTot: M(), grt: M(), cof: M(), ncl: M(), fraud: M(),
+    cac: M(), bureauC: M(), kycC: M(), svcC: M(), txnC: M(), collC: M(), payC: M(), fixC: M(), schemeC: M(), opex: M(),
     pretax: M(), ni: M(), cum: M(), ecl: M(), prov: M(), niStat: M(), cumStat: M(),
     newAcc: tot.slice(), ownOrig: own, omOrig: om, profiles: M(), unitLoss: M(), cumOp: M(),
     grossAdd: M(), netActive: M(), blockedAcct: M(), goodAcct: M(), cumGross: M(), netAdd: M(),
@@ -407,8 +412,8 @@ function simulate(P, shocks) {
     }
     const lossP = lossP0 * lossMultT;
     const actShare = openSurv > 0 ? actives / openSurv : 0;   // account-weighted transacting share
-    const stmt = billed * (1 + P.fee);
-    let dqIn = lossP * (1 + P.fee) / ((1 - P.phiC - P.phiE) + P.phiE * P.dCu);
+    const stmt = billed;
+    let dqIn = lossP / ((1 - P.phiC - P.phiE) + P.phiE * P.dCu);
     dqIn = Math.max(0, dqIn * (1 + (sh.dqShift || 0)));
 
     // Cure hazards, time-varying under the timed shock. Suppressing cures IS the mechanism by which
@@ -424,8 +429,11 @@ function simulate(P, shocks) {
     const nd = [dqIn, 0, 0, 0, 0, 0];
     for (let k = 5; k >= 1; k--) nd[k] = dq[k - 1] * (1 - hzCt - hzEt);
     dq = nd;
-    const penColl = penPool * hzCt;
-    penPool = penPool * (1 - hzCt - hzEt) + dq.reduce((a, b) => a + b, 0) * P.pen + dqIn * P.pen * P.retro;
+    // Late fees arrive in Milestone 4, penalty APR in Milestone 3. P.pen/P.retro no longer
+    // exist (referencing them would give NaN here) — penPool/penColl compute to a literal
+    // zero, but the output arrays are kept so the key set stays stable.
+    const penColl = 0;
+    penPool = 0;
     coHist.push(co);
     const recov = t > P.recLag ? coHist[t - 1 - P.recLag] * P.rec : 0;
 
@@ -442,10 +450,9 @@ function simulate(P, shocks) {
     emiOut = Math.max(0, emiOut + emiOrig - emiPrin - emiDef);
 
     // revenue
-    const revFee = (stmt - dqIn) / (1 + P.fee) * P.fee + cureF / (1 + P.fee) * P.fee;
     const revConv = (planned + cureE) * P.convFee;
-    const revIchg = billed * P.ichg;
-    const revTot = revFee + revConv + revIchg + emiInt + penColl;
+    const revIchg = billed * ((1 - P.intlShare) * P.ichgDom + P.intlShare * P.ichgIntl);
+    const revTot = revConv + revIchg + emiInt + penColl;
 
     // assets & costs
     const floatA = stmt * P.floatm;
@@ -459,8 +466,9 @@ function simulate(P, shocks) {
     const kycC = tot[t - 1] * P.kyc;
     const svcC = actives * P.svc, txnC = actives * P.txnPer * P.txnCost;
     const collC = dqTot * P.collRate, payC = activesOm * P.instapay;
-    const fxC = P.fxStart + (P.fxEnd - P.fxStart) * Math.min((t - 1) / P.fxRamp, 1);
-    const opex = cac + bureauC + kycC + svcC + txnC + collC + payC + fxC;
+    const fixC = P.fixStart + (P.fixEnd - P.fixStart) * Math.min((t - 1) / P.fixRamp, 1);
+    const schemeC = billed * P.schemeBps + actives * P.txnPer * P.schemeTxnFee;
+    const opex = cac + bureauC + kycC + svcC + txnC + collC + payC + fixC + schemeC;
     const grt = revTot * P.grt;
     const pretax = revTot - grt - cof - ncl - fraud - opex;
     const ni = pretax - Math.max(pretax, 0) * P.cit;
@@ -504,10 +512,10 @@ function simulate(P, shocks) {
     out.penPool[i] = penPool; out.penColl[i] = penColl;
     out.emiOrig[i] = emiOrig; out.emiInt[i] = emiInt; out.emiPrin[i] = emiPrin; out.emiDef[i] = emiDef; out.emiOut[i] = emiOut;
     out.floatA[i] = floatA; out.assets[i] = assets;
-    out.revFee[i] = revFee; out.revConv[i] = revConv; out.revIchg[i] = revIchg; out.revTot[i] = revTot;
+    out.revConv[i] = revConv; out.revIchg[i] = revIchg; out.revTot[i] = revTot;
     out.grt[i] = grt; out.cof[i] = cof; out.ncl[i] = ncl; out.fraud[i] = fraud;
     out.cac[i] = cac; out.bureauC[i] = bureauC; out.kycC[i] = kycC; out.svcC[i] = svcC; out.txnC[i] = txnC;
-    out.collC[i] = collC; out.payC[i] = payC; out.fxC[i] = fxC; out.opex[i] = opex;
+    out.collC[i] = collC; out.payC[i] = payC; out.fixC[i] = fixC; out.schemeC[i] = schemeC; out.opex[i] = opex;
     out.pretax[i] = pretax; out.ni[i] = ni; out.cum[i] = (i ? out.cum[i - 1] : 0) + ni;
     out.cumOp[i] = (i ? out.cumOp[i - 1] : 0) + pretax;
     out.ecl[i] = ecl; out.prov[i] = prov; out.niStat[i] = niStat; out.cumStat[i] = (i ? out.cumStat[i - 1] : 0) + niStat;
@@ -560,10 +568,7 @@ const el = id=>document.getElementById(id);
 
 const SCHEMA = [
  ["Pricing", [
-  ["fee","Processing fee per cycle",0.02,0.12,0.005,"%","Charged on total credit used each billing cycle. The primary revenue engine — earned upfront on every peso billed, whether the customer pays in full or revolves. Base 8%."],
-  ["pen","Penalty rate / month",0.02,0.12,0.005,"%","Applied to overdue balance after the 10-day grace lapses. Recognized as income only when actually collected (on cures), never accrued on charge-offs."],
-  ["retro","Retroactive catch-up months (0 = forward)",0,1.5,0.05,"x","0 = penalty runs forward from due date only. Set ~1.15 to model Salmon-style retroactive accrual back to each transaction date, adding ~1 month of penalty on every delinquent peso."],
-  ["ichg","Issuer share of QRPh MDR (memo)",0,0.01,0.0005,"%","the bank's issuer share of the QRPh merchant fee on customer spend. QRPh is a low-cost BSP rail, so this is deliberately set to a conservative 0.1% floor — a small, transparent line the product does not rely on. No comparator monetizes this materially. The repayment-side QRPh/InstaPay fee is a separate cost (see payment processing)."],
+  ["ichgDom","Domestic interchange (issuer share)",0,0.03,0.00025,"%","Scheme interchange earned on domestic spend, the primary revenue engine post-Milestone-2. PLACEHOLDER pending scheme calibration — base 1.75%."],
   ["floatm","Float months funded",0.8,1.6,0.05,"x","Average months of statement balance the bank funds before repayment. Drives the float portion of funded assets = statement × this."]]],
  ["EMI conversion", [
   ["emiRate","EMI rate / month (reducing)",0.01,0.05,0.0025,"%","Monthly interest on the declining balance when a customer terms-out their statement into 3- or 6-month installments. Base 3%."],
@@ -622,9 +627,9 @@ const SCHEMA = [
   ["fraudOwn","Fraud % of billed — own",0,0.01,0.0005,"%","First-party/synthetic-ID fraud loss on own-base billed volume. Kept separate from credit losses (it's an operational, not credit, problem)."],
   ["fraudOm","Fraud % of billed — open",0,0.02,0.0005,"%","Same for open market — higher, and worst in the early acquisition months."]]],
  ["Fixed opex (memo — secondary lever)", [
-  ["fxStart","Fixed / month at launch (₱)",1e6,15e6,5e5,"n","Fixed operating cost (team, tech, overhead) at launch, before the book scales."],
-  ["fxEnd","Fixed / month at scale (₱)",5e6,40e6,1e6,"n","Fixed cost once fully scaled. Ramps linearly from launch value over the ramp months."],
-  ["fxRamp","Ramp months",6,36,1,"n","Months over which fixed opex grows from the launch to the scale level."]]],
+  ["fixStart","Fixed / month at launch (₱)",1e6,15e6,5e5,"n","Fixed operating cost (team, tech, overhead) at launch, before the book scales."],
+  ["fixEnd","Fixed / month at scale (₱)",5e6,40e6,1e6,"n","Fixed cost once fully scaled. Ramps linearly from launch value over the ramp months."],
+  ["fixRamp","Ramp months",6,36,1,"n","Months over which fixed opex grows from the launch to the scale level."]]],
  ["Cross-sell (premium conversion)", [
   ["premConv","Premium card conversion rate",0,0.4,0.01,"%","Share of cross-sell-ready leads (12+ months proven repayment) that eventually convert to a premium credit card. Base 12% — conservative for a warm, pre-qualified, behaviour-scored base vs ~2-4% cold-market card conversion."],
   ["premLTV","Premium cardholder lifetime value (₱)",5000,80000,1000,"n","Market-linked. Built from BSP FY2025 data: ~₱80k avg card receivable, up to 24%/yr interest (BSP cap 2%/mo), premium annual fees ₱4-6k, and interchange on ₱250-400k annual spend -> ~₱8-14k annual contribution over ~5 yrs, discounted. Editable."],
@@ -735,7 +740,7 @@ function dash(){
     {data:R.cum,color:"#0E7A5F",label:"Net income (cash)",beMark:R.beCash},
     {data:R.cumStat,color:"#C98A12",label:"Net income (statutory)",beMark:R.beStat}],{h:320});
   barPair(el("revcost"), R.revTot, R.revTot.map((v,i)=>R.grt[i]+R.cof[i]+R.ncl[i]+R.fraud[i]+R.opex[i]), "Revenue","Total cost");
-  const q=[["fee","Processing fee","%"],["lossMult","Loss multiplier","x"],["demand","Demand multiplier","x"],["omApprove","Open-mkt approval rate","%"]];
+  const q=[["ichgDom","Domestic interchange","%"],["lossMult","Loss multiplier","x"],["demand","Demand multiplier","x"],["omApprove","Open-mkt approval rate","%"]];
   el("quickDials").innerHTML=q.map(([k,l,t])=>{
     const s=SCHEMA.flatMap(x=>x[1]).find(x=>x[0]===k);
     return `<div class="row"><label>${l}</label><input type="range" data-k="${k}" data-t="${t}" min="${s[2]}" max="${s[3]}" step="${s[4]}" value="${P[k]}"><span class="val mono" style="border:none;background:none" id="qd-${k}">${dispVal(P[k],t)}</span></div>`;}).join("");
@@ -886,9 +891,9 @@ function funnelRamp(){
 function ueRows(m){
   const i=m-1, B=R.billed[i]/100;
   if(B<=0) return null;
-  const rev=[["Processing fee income",R.revFee[i]],["EMI interest",R.emiInt[i]],["Conversion fees",R.revConv[i]],["Penalties collected",R.penColl[i]],["Issuer share of QRPh MDR",R.revIchg[i]]];
-  const cost=[["Gross receipts tax",R.grt[i]],["Cost of funds",R.cof[i]],["Net credit losses",R.ncl[i]],["Fraud losses",R.fraud[i]],["Collections",R.collC[i]],["Servicing",R.svcC[i]],["Transaction costs",R.txnC[i]],["Payment processing",R.payC[i]],["Customer acquisition",R.cac[i]],["Credit bureau",R.bureauC[i]],["Onboarding & KYC",R.kycC[i]]];
-  return {B,rev:rev.map(([l,v])=>[l,v/B]),cost:cost.map(([l,v])=>[l,v/B]),fixed:R.fxC[i]/B};
+  const rev=[["EMI interest",R.emiInt[i]],["Conversion fees",R.revConv[i]],["Penalties collected",R.penColl[i]],["Interchange income",R.revIchg[i]]];
+  const cost=[["Gross receipts tax",R.grt[i]],["Cost of funds",R.cof[i]],["Net credit losses",R.ncl[i]],["Fraud losses",R.fraud[i]],["Collections",R.collC[i]],["Servicing",R.svcC[i]],["Transaction costs",R.txnC[i]],["Scheme fees",R.schemeC[i]],["Payment processing",R.payC[i]],["Customer acquisition",R.cac[i]],["Credit bureau",R.bureauC[i]],["Onboarding & KYC",R.kycC[i]]];
+  return {B,rev:rev.map(([l,v])=>[l,v/B]),cost:cost.map(([l,v])=>[l,v/B]),fixed:R.fixC[i]/B};
 }
 function ue(){
   const m=Math.min(36,Math.max(7,parseInt(el("ueMonth").value)||24));
@@ -924,16 +929,15 @@ function ue(){
 let pnlMode="val", pnlWY=2;
 const PNL_SUMS={_dcost:["grt","cof","ncl","fraud"]};
 const PNL_ROWS=[
-   ["REVENUE",null],["Processing fee income","revFee"],["EMI interest income","emiInt"],["Conversion fee income","revConv"],["Penalty income (collected)","penColl"],["Issuer share of QRPh MDR","revIchg"],["Total revenue","revTot","total"],
+   ["REVENUE",null],["EMI interest income","emiInt"],["Conversion fee income","revConv"],["Penalty income (collected)","penColl"],["Interchange income","revIchg"],["Total revenue","revTot","total"],
    ["DIRECT COSTS",null],["Gross receipts tax","grt"],["Cost of funds","cof"],["Net credit losses (cash)","ncl"],["Fraud losses","fraud"],["Total direct costs","_dcost","total"],
-   ["OPERATING COSTS",null],["Customer acquisition (CAC)","cac"],["Credit bureau (TransUnion)","bureauC"],["Onboarding & KYC","kycC"],["Servicing","svcC"],["Transaction costs","txnC"],["Collections","collC"],["Payment processing","payC"],["Fixed opex (memo)","fxC","mut"],["Total operating costs","opex","total"],
+   ["OPERATING COSTS",null],["Customer acquisition (CAC)","cac"],["Credit bureau (TransUnion)","bureauC"],["Onboarding & KYC","kycC"],["Servicing","svcC"],["Transaction costs","txnC"],["Collections","collC"],["Scheme fees","schemeC"],["Payment processing","payC"],["Fixed opex (memo)","fixC","mut"],["Total operating costs","opex","total"],
    ["RESULT",null],["Pre-tax income","pretax"],["Net income — management","ni","total"],["Provision expense (PFRS 9)","prov"],["Net income — statutory","niStat","total"],["Cumulative NI — management","cum","total"],["Cumulative NI — statutory","cumStat","total"]];
 const PNL_DESC={
-  revFee:"8% fee on what each customer spends monthly",
   emiInt:"Interest when big statements are split into instalments",
   revConv:"One-off fee to convert a balance into EMI",
   penColl:"Late-payment penalties actually collected from delinquents",
-  revIchg:"Tiny issuer share of the QRPh merchant fee",
+  revIchg:"Scheme interchange earned on customer card spend",
   revTot:"All income the product earns before any costs",
   grt:"Philippine tax charged on gross revenue",
   cof:"Interest the bank pays to fund customer balances",
@@ -945,8 +949,9 @@ const PNL_DESC={
   svcC:"Ongoing cost to service each active account",
   txnC:"Processing cost for each customer transaction",
   collC:"Cost of chasing overdue, delinquent balances",
+  schemeC:"Visa/Mastercard assessment and per-transaction switching fees",
   payC:"Rails fee to move open-market customer payments",
-  fxC:"Salaries, systems and overhead, independent of volume",
+  fixC:"Salaries, systems and overhead, independent of volume",
   _dcost:"Taxes, funding, credit losses and fraud combined",
   opex:"All running costs to operate the business",
   pretax:"Profit after all costs, before income tax",
@@ -998,7 +1003,7 @@ function pnlWater(y){
   const rev=S("revTot"),grt=S("grt"),cof=S("cof"),ncl=S("ncl"),fraud=S("fraud");
   const acq=S("cac")+S("bureauC")+S("kycC");
   const ops=S("svcC")+S("txnC")+S("collC")+S("payC");
-  const fixed=S("fxC"),pretax=S("pretax"),ni=S("ni"),tax=pretax-ni;
+  const fixed=S("fixC"),pretax=S("pretax"),ni=S("ni"),tax=pretax-ni;
   const steps=[
     {l:"Total revenue",v:rev,t:"base"},
     {l:"Receipts tax",v:-grt,t:"dn"},

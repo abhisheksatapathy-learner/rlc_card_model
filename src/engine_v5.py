@@ -164,8 +164,8 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
     keys = ["billed", "billedOm", "actives", "activesOm", "stmt", "lossP", "dqIn", "dqTot",
             "co", "recov", "cureF", "cureE", "penPool", "penColl",
             "emiOrig", "emiInt", "emiPrin", "emiDef", "emiOut", "floatA", "assets",
-            "revFee", "revConv", "revIchg", "revTot", "grt", "cof", "ncl", "fraud",
-            "cac", "bureauC", "kycC", "svcC", "txnC", "collC", "payC", "fxC", "opex",
+            "revConv", "revIchg", "revTot", "grt", "cof", "ncl", "fraud",
+            "cac", "bureauC", "kycC", "svcC", "txnC", "collC", "payC", "fixC", "schemeC", "opex",
             "pretax", "ni", "cum", "ecl", "prov", "niStat", "cumStat", "cumOp",
             "profiles", "unitLoss", "grossAdd", "netActive", "blockedAcct", "goodAcct",
             "cumGross", "netAdd", "churnedCumAcct", "chargedOffCumAcct"]
@@ -208,8 +208,8 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         lossP = lossP0 * loss_mult_t
         actShare = actives / openSurv if openSurv > 0 else 0.0
 
-        stmt = billed * (1 + P["fee"])
-        dqIn = lossP * (1 + P["fee"]) / ((1 - P["phiC"] - P["phiE"]) + P["phiE"] * P["dCu"])
+        stmt = billed
+        dqIn = lossP / ((1 - P["phiC"] - P["phiE"]) + P["phiE"] * P["dCu"])
         dqIn = max(0.0, dqIn * (1 + ov.dq_shift))
 
         # Cure hazards, time-varying under the timed shock. Suppressing cures is how blocked
@@ -228,8 +228,11 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
             new[k] = dq[k - 1] * (1 - hzCt - hzEt)
         new[0] = dqIn
         dq = new
-        penColl = penPool * hzCt
-        penPool = penPool * (1 - hzCt - hzEt) + sum(dq) * P["pen"] + dqIn * P["pen"] * P["retro"]
+        # Late fees arrive in Milestone 4, penalty APR in Milestone 3. P["pen"]/P["retro"] no
+        # longer exist (referencing them would KeyError here) — penPool/penColl compute to a
+        # literal zero, but the output arrays are kept so the key set stays stable.
+        penColl = 0.0
+        penPool = 0.0
         coHist.append(co)
         recov = coHist[t - 1 - P["recLag"]] * P["rec"] if t > P["recLag"] else 0.0
 
@@ -251,10 +254,9 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         emiOut = max(0.0, emiOut + emiOrig - emiPrin - emiDef)
 
         # revenue
-        revFee = (stmt - dqIn) / (1 + P["fee"]) * P["fee"] + cureF / (1 + P["fee"]) * P["fee"]
         revConv = (planned + cureE) * P["convFee"]
-        revIchg = billed * P["ichg"]
-        revTot = revFee + revConv + revIchg + emiInt + penColl
+        revIchg = billed * ((1 - P["intlShare"]) * P["ichgDom"] + P["intlShare"] * P["ichgIntl"])
+        revTot = revConv + revIchg + emiInt + penColl
 
         floatA = stmt * P["floatm"]
         dqTot = sum(dq)
@@ -269,8 +271,9 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         txnC = actives * P["txnPer"] * P["txnCost"]
         collC = dqTot * P["collRate"]
         payC = activesOm * P["instapay"]
-        fxC = P["fxStart"] + (P["fxEnd"] - P["fxStart"]) * min((t - 1) / P["fxRamp"], 1.0)
-        opex = cac + bureauC + kycC + svcC + txnC + collC + payC + fxC
+        fixC = P["fixStart"] + (P["fixEnd"] - P["fixStart"]) * min((t - 1) / P["fixRamp"], 1.0)
+        schemeC = billed * P["schemeBps"] + actives * P["txnPer"] * P["schemeTxnFee"]
+        opex = cac + bureauC + kycC + svcC + txnC + collC + payC + fixC + schemeC
         grt = revTot * P["grt"]
         pretax = revTot - grt - cof - ncl - fraud - opex
         ni = pretax - max(pretax, 0) * P["cit"]
@@ -309,9 +312,10 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         vals = dict(billed=billed, billedOm=billedOm, actives=actives, activesOm=activesOm, stmt=stmt,
                     lossP=lossP, dqIn=dqIn, dqTot=dqTot, co=co, recov=recov, cureF=cureF, cureE=cureE,
                     penPool=penPool, penColl=penColl, emiOrig=emiOrig, emiInt=emiInt, emiPrin=emiPrin,
-                    emiDef=emiDef, emiOut=emiOut, floatA=floatA, assets=assets, revFee=revFee, revConv=revConv,
+                    emiDef=emiDef, emiOut=emiOut, floatA=floatA, assets=assets, revConv=revConv,
                     revIchg=revIchg, revTot=revTot, grt=grt, cof=cof, ncl=ncl, fraud=fraud, cac=cac,
-                    bureauC=bureauC, kycC=kycC, svcC=svcC, txnC=txnC, collC=collC, payC=payC, fxC=fxC,
+                    bureauC=bureauC, kycC=kycC, svcC=svcC, txnC=txnC, collC=collC, payC=payC, fixC=fixC,
+                    schemeC=schemeC,
                     opex=opex, pretax=pretax, ni=ni, ecl=ecl, prov=prov, niStat=niStat, profiles=prof,
                     unitLoss=(lossP / billed if billed > 0 else 0.0), grossAdd=tot[i], netActive=netActive,
                     blockedAcct=blocked, goodAcct=goodAcct, churnedCumAcct=churnedCum,

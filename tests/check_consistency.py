@@ -49,6 +49,23 @@ fails: list[str] = []
 JS_ONLY_ARRAY_KEYS: set[str] = set()   # array keys allowed to exist only in JS output
 PY_ONLY_ARRAY_KEYS: set[str] = set()   # array keys allowed to exist only in Python output
 
+# --- CHECK 2 allowlist: builder rows naming a key absent from DEFAULTS ---------
+# build/build_v2_p1.py hardcodes an Inputs row per parameter. CHECK 2 walks those rows and
+# compares each against DEFAULTS. A row naming a key that ISN'T in DEFAULTS used to be
+# silently skipped (`if key in D`) — that hides real staleness. Now it FAILS unless the key
+# is explicitly named here, split into two groups that must never be conflated:
+BUILDER_KEYS_NOT_IN_DEFAULTS: set[str] = {
+    # STRUCTURAL — not staleness. eclDQ is a single 6-element array in DEFAULTS; the Excel
+    # builder expands it into six scalar rows (ecl1..ecl6) for the workbook UI. There has
+    # never been a matching flat DEFAULTS key for these, by design.
+    "ecl1", "ecl2", "ecl3", "ecl4", "ecl5", "ecl6",
+    # STALE-BY-DECISION — genuine drift, created by Milestone 2 (RLC fee -> card interchange
+    # swap). Excel is explicitly out of scope for that milestone (see CLAUDE.md "Scope"), so
+    # build_v2_p1.py still hardcodes the retired RLC parameters. Allowlisted, not fixed, so
+    # the gap is visible rather than silently patched over in a file we were told not to touch.
+    "fee", "pen", "retro", "ichg", "fxStart", "fxEnd", "fxRamp",
+}
+
 # Full-array numerical tolerance. atol=1e-6 is a millionth of a peso; money arrays
 # reach ~2.4e8, so this is strictly numerical-noise slack, not a real fudge factor.
 RTOL, ATOL = 1e-9, 1e-6
@@ -58,6 +75,23 @@ def check(ok: bool, msg: str) -> None:
     print(f"  {'ok  ' if ok else 'FAIL'} {msg}")
     if not ok:
         fails.append(msg)
+
+
+# Milestone 2 made no-in-horizon breakeven a real, expected outcome (interchange alone does
+# not cover costs): beCash/beStat/beOp can legitimately be null. JS null (json -> None) and
+# Python None must compare equal to each other, but neither may equal a real month index.
+def null_safe_eq(a, b) -> bool:
+    """Exact equality, treating null/None as equal only to each other."""
+    if a is None or b is None:
+        return a is None and b is None
+    return a == b
+
+
+def null_safe_close(a, b) -> bool:
+    """Numeric near-equality (RTOL/ATOL), with the same null handling as null_safe_eq."""
+    if a is None or b is None:
+        return a is None and b is None
+    return abs(float(a) - float(b)) <= ATOL + RTOL * abs(float(b))
 
 
 def js_defaults() -> dict:
@@ -84,6 +118,22 @@ def js_outputs() -> tuple[dict, dict]:
                          capture_output=True, text=True, check=True)
     d = json.loads(res.stdout)
     return d["arr"], d["be"]
+
+
+# Mirrors SCALAR_KEYS in build/regen_reference.js exactly — the 10 entries js_reference.json
+# carries under "_scalars".
+SCALAR_KEYS = ["cacOm", "appsOwn", "appsOm", "poolOwn", "poolOm",
+               "bureauPerOwn", "bureauPerOm", "beCash", "beStat", "beOp"]
+
+
+def js_scalars() -> dict:
+    """Read the live SCALAR_KEYS diagnostic scalars out of simulate(DEFAULTS)."""
+    code = ('const {simulate,DEFAULTS}=require(process.argv[1]);const r=simulate(DEFAULTS);'
+            f'const keys={json.dumps(SCALAR_KEYS)};const o={{}};'
+            'for(const k of keys)o[k]=r[k];process.stdout.write(JSON.stringify(o));')
+    res = subprocess.run(["node", "-e", code, str(ROOT / "src" / "model.js")],
+                         capture_output=True, text=True, check=True)
+    return json.loads(res.stdout)
 
 
 def array_parity(a_map: dict, b_map: dict, a_name: str, b_name: str) -> tuple[float, str, list[str]]:
@@ -122,12 +172,26 @@ print("\n=== CHECK 2: Excel builder hardcoded inputs match DEFAULTS ===")
 p1 = (ROOT / "build" / "build_v2_p1.py").read_text()
 rows = re.findall(r'\(\s*"([A-Za-z0-9_]+)",\s*"[^"]*",\s*([0-9.]+)\s*,', p1)
 drift = []
+compared = 0
+allowlisted = 0
+unlisted_missing = []
 for key, val in rows:
     if key in D and isinstance(D[key], (int, float)):
+        compared += 1
         if abs(float(val) - float(D[key])) > 1e-12:
             drift.append(f"{key}: builder={val} vs DEFAULTS={D[key]}")
-check(not drift, f"{len(rows)} hardcoded builder inputs match DEFAULTS"
-      + (f" — drift: {drift}" if drift else ""))
+    elif key in BUILDER_KEYS_NOT_IN_DEFAULTS:
+        allowlisted += 1
+    else:
+        # A builder row names a key that is neither in DEFAULTS nor explicitly allowlisted
+        # above — undeclared staleness. Fail loudly instead of silently skipping it.
+        unlisted_missing.append(key)
+check(not drift and not unlisted_missing,
+      f"coverage: {len(rows)} builder rows total, {compared} value-compared against DEFAULTS, "
+      f"{allowlisted} allowlisted (staleness/structural, not compared)"
+      + (f" — drift: {drift}" if drift else "")
+      + (f" — undeclared stale keys (add to BUILDER_KEYS_NOT_IN_DEFAULTS or fix): {unlisted_missing}"
+         if unlisted_missing else ""))
 
 print("\n=== CHECK 3: shipped cockpit has current DEFAULTS inlined ===")
 dist = ROOT / "dist" / "RLC_Cockpit.html"
@@ -135,8 +199,11 @@ if not dist.exists():
     check(False, "dist/RLC_Cockpit.html missing — run build/assemble_cockpit.py")
 else:
     html = dist.read_text(encoding="utf-8")
+    # Note: "ichgDom" (not "ichg") is used deliberately — "ichg" would also match inside
+    # "ichgIntl:...". The trailing colon in the pattern plus \b already guards against a
+    # short spot-key matching a longer key that has it as a prefix.
     spot = {}
-    for key in ("bureau", "ulOwn", "ulOpen", "fee", "churn"):
+    for key in ("bureau", "ulOwn", "ulOpen", "churn", "ichgDom"):
         m = re.search(rf"\b{key}:\s*([0-9.]+)", html)
         spot[key] = float(m.group(1)) if m else None
     bad = [f"{k}: cockpit={v} vs DEFAULTS={D[k]}"
@@ -171,9 +238,11 @@ check(not failing,
       f"worst rel delta {worst_rel:.2e} at {worst_desc}"
       + (f" — {len(failing)} array(s) FAILED: " + "; ".join(failing) if failing else ""))
 
-# 4c. Breakeven months are month INDICES, not money — compared exactly.
+# 4c. Breakeven months are month INDICES, not money — compared exactly. null (JS) / None
+#     (Python) are a PASS against each other (no in-horizon breakeven, Milestone 2 default),
+#     but null never matches a real month index.
 for k in ("beCash", "beStat", "beOp"):
-    check(J_be[k] == r[k], f"{k}: JS={J_be[k]} Python={r[k]} (exact month index)")
+    check(null_safe_eq(J_be[k], r[k]), f"{k}: JS={J_be[k]} Python={r[k]} (exact month index, null-safe)")
 
 print("\n=== CHECK 5: data/js_reference.json is not stale ===")
 # Catches the failure mode this project has actually been bitten by: someone changes
@@ -193,6 +262,22 @@ check(not failing5,
       f"worst rel delta {worst_rel5:.2e} at {worst_desc5}"
       + (f" — reference is STALE, run `node build/regen_reference.js`: "
          + "; ".join(failing5) if failing5 else ""))
+
+# _scalars was previously carried in js_reference.json but never validated here — cover it.
+# Null-safe: beCash/beStat/beOp inside _scalars can legitimately be null (see 4c).
+ref_scalars = ref.get("_scalars", {})
+J_scalars = js_scalars()
+scalar_keys = set(SCALAR_KEYS)
+missing_s = scalar_keys - set(ref_scalars)
+extra_s = set(ref_scalars) - scalar_keys
+scalar_bad = [f"{k}: live={J_scalars.get(k)} reference={ref_scalars.get(k)}"
+              for k in sorted(scalar_keys & set(ref_scalars))
+              if not null_safe_close(J_scalars.get(k), ref_scalars.get(k))]
+check(not missing_s and not extra_s and not scalar_bad,
+      f"js_reference.json _scalars matches live JS ({len(scalar_keys)} scalars)"
+      + (f" — missing from reference: {sorted(missing_s)}" if missing_s else "")
+      + (f" — stale/orphan keys in reference: {sorted(extra_s)}" if extra_s else "")
+      + (f" — reference is STALE, run `node build/regen_reference.js`: {scalar_bad}" if scalar_bad else ""))
 
 print()
 print("ALL CONSISTENCY CHECKS PASSED" if not fails else f"{len(fails)} CHECK(S) FAILED")
