@@ -1,5 +1,7 @@
 .PHONY: all test audit check regen cockpit excel clean
 
+PYTHON ?= python
+
 ## Full propagate-and-revalidate sequence after a model.js DEFAULTS change
 all: regen test cockpit check
 
@@ -14,19 +16,19 @@ test:
 
 ## Cross-artifact drift check (JS vs Python vs builders vs shipped cockpit)
 check:
-	python3 tests/check_consistency.py
+	$(PYTHON) tests/check_consistency.py
 
 ## Assemble the offline-hardened cockpit into dist/
 cockpit:
-	python3 build/assemble_cockpit.py
+	$(PYTHON) build/assemble_cockpit.py
 
 ## Rebuild the Excel workbook (five ordered passes) — see README scope note
 excel:
-	python3 build/build_v2_p1.py
-	python3 build/build_v2_p2.py
-	python3 build/build_v2_p3.py
-	python3 build/build_v2_p4.py
-	python3 build/build_v2_p5.py
+	$(PYTHON) build/build_v2_p1.py
+	$(PYTHON) build/build_v2_p2.py
+	$(PYTHON) build/build_v2_p3.py
+	$(PYTHON) build/build_v2_p4.py
+	$(PYTHON) build/build_v2_p5.py
 
 clean:
 	rm -rf .build __pycache__ src/__pycache__ tests/__pycache__

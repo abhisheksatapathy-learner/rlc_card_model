@@ -112,3 +112,19 @@ docs/     METHODOLOGY.md — mechanics and validation discipline
 - Explanatory copy should be plain-language and short — this is read by executives, not
   modellers. Existing sublines are ≤10 words; match that.
 - Prefer declarative prose over hedging in any narrative text the cockpit generates.
+
+## Fork status
+
+This repo is a fork of `rlc-model` at commit `4fb67fe`. The product being modelled is
+changing to a **physical credit card** (interchange + revolving interest + a rewards
+module), but as of Milestone 0 the engine is still **byte-identical** to the RLC original —
+no `DEFAULTS` have changed.
+
+- `master` holds the pristine RLC reference, for future `git diff master..card-model`.
+- `card-model` is the working branch. All new work lands here.
+- On Windows, GNU `make` is absent and `python3` does not resolve — use `.\make.ps1 <target>`
+  instead of `make <target>` (same targets: `all`, `regen`, `test`, `cockpit`, `check`,
+  `excel`, `clean`).
+- `Makefile` and `make.ps1` duplicate the same command sequence. This is a drift risk in a
+  repo whose known failure mode is exactly artifacts falling out of sync — if you change one,
+  change the other.
