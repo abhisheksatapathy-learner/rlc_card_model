@@ -4,8 +4,8 @@ const approx=(a,b,tol,m)=>{const d=Math.abs(a-b);const rel=d/(Math.abs(b)||1);if
 const r=simulate(DEFAULTS); const T=36,last=35;
 
 console.log('=== MONEY TEST A: revenue components sum to total ===');
-let w=0;for(let i=0;i<T;i++){const s=r.revConv[i]+r.revIchg[i]+r.emiInt[i]+r.penColl[i];w=Math.max(w,Math.abs(s-r.revTot[i])/(r.revTot[i]||1));}
-approx(w,0,1e-9,'revConv+revIchg+emiInt+penColl == revTot (worst rel '+w.toExponential(1)+')');
+let w=0;for(let i=0;i<T;i++){const s=r.revConv[i]+r.revIchg[i]+r.emiInt[i]+r.penColl[i]+r.revInt[i];w=Math.max(w,Math.abs(s-r.revTot[i])/(r.revTot[i]||1));}
+approx(w,0,1e-9,'revConv+revIchg+emiInt+penColl+revInt == revTot (worst rel '+w.toExponential(1)+')');
 
 console.log('\n=== MONEY TEST B: pretax identity ===');
 w=0;for(let i=0;i<T;i++){const p=r.revTot[i]-r.grt[i]-r.cof[i]-r.ncl[i]-r.fraud[i]-r.opex[i];w=Math.max(w,Math.abs(p-r.pretax[i])/(Math.abs(r.pretax[i])||1));}
@@ -19,8 +19,8 @@ console.log('\n=== MONEY TEST D: NCL = chargeoffs - recoveries + emiDefaults ===
 w=0;for(let i=0;i<T;i++){const n=r.co[i]-r.recov[i]+r.emiDef[i];w=Math.max(w,Math.abs(n-r.ncl[i])/(Math.abs(r.ncl[i])||1));}
 approx(w,0,1e-9,'ncl identity');
 
-console.log('\n=== MONEY TEST E: assets = float + dq + emi ===');
-w=0;for(let i=0;i<T;i++){const a=r.floatA[i]+r.dqTot[i]+r.emiOut[i];w=Math.max(w,Math.abs(a-r.assets[i])/(r.assets[i]||1));}
+console.log('\n=== MONEY TEST E: assets = float + dq + emi + revBal ===');
+w=0;for(let i=0;i<T;i++){const a=r.floatA[i]+r.dqTot[i]+r.emiOut[i]+r.revBal[i];w=Math.max(w,Math.abs(a-r.assets[i])/(r.assets[i]||1));}
 approx(w,0,1e-9,'assets identity');
 
 console.log('\n=== MONEY TEST F: cum and cumOp are running sums ===');
@@ -50,6 +50,13 @@ approx(hiIchg.revIchg[last]>r.revIchg[last]?1:0,1,0,'higher ichgDom -> higher re
 const hiLoss=simulate(Object.assign({},DEFAULTS,{lossMult:2}));
 approx(hiLoss.ncl[last]>r.ncl[last]?1:0,1,0,'higher loss mult -> higher NCL');
 approx(hiLoss.cum[last]<r.cum[last]?1:0,1,0,'higher losses -> lower cumulative profit');
+// apr is overridden past aprCap here purely to exercise engine monotonicity — DEFAULTS itself
+// must never exceed aprCap (see audit.js TEST 10's BSP Circular 1165 assertion).
+const hiApr=simulate(Object.assign({},DEFAULTS,{apr:0.05}));
+approx(hiApr.revInt[last]>r.revInt[last]?1:0,1,0,'higher apr -> higher revInt at M36');
+approx(hiApr.cum[last]>r.cum[last]?1:0,1,0,'higher apr -> higher cumulative profit at M36');
+const hiRevolve=simulate(Object.assign({},DEFAULTS,{revolveRate:0.6}));
+approx(hiRevolve.revBal[last]>r.revBal[last]?1:0,1,0,'higher revolveRate -> higher revBal at M36');
 
 console.log('\n'+(fails===0?'ALL MONEY CHECKS PASSED':fails+' FAILED'));
 process.exit(fails?1:0);

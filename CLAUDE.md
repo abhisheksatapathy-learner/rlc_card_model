@@ -154,3 +154,32 @@ for key-set stability.
   `fxStart`/`fxEnd`/`fxRamp` rows — expected, since Excel is out of scope for this milestone.
   `tests/check_consistency.py` CHECK 2 allowlists this explicitly (`BUILDER_KEYS_NOT_IN_DEFAULTS`)
   rather than silently skipping it, so the gap stays visible until Excel is brought current.
+
+## Milestone 3a state (revolving balance + interest income)
+
+The engine now carries a real revolving-debt stock, `revBal`, alongside interest income
+(`revInt`). The residual of the statement not sent to delinquency or EMI splits into a
+transactor share (paid in full) and a revolver share (carried, accruing interest) —
+`revolveRate` decides that split.
+
+- **`revolveRate` is the headline sensitivity** — the card equivalent of the RLC's
+  willingness-to-pay question, and, like the Milestone 2 interchange rates, a PLACEHOLDER
+  pending pilot data. `payRate` is also a placeholder. Do not treat either as calibrated.
+- **`apr` sits at the BSP Circular 1165 (19 Jan 2023) ceiling of 3%/month (36%/year)** on
+  unpaid outstanding balance. `aprCap` holds that ceiling explicitly (BSP reviews it every
+  6 months) — `apr` must never be raised above `aprCap` without a regulatory check.
+  `audit.js` TEST 10 asserts `apr <= aprCap`.
+- **Balance conservation is now a non-negotiable alongside account conservation.**
+  `revBal[t] == revBal[t-1] + intBilled[t] + revCarried[t] - revRepaid[t] - coFromRev[t]`
+  holds to ~1e-12 or better every month (`audit.js` TEST 10), the same way `cumGross =
+  goodAcct + blockedAcct + churnedCum + chargedOffCum` holds for accounts (TEST 1). Any
+  change touching the revolver roll-forward must preserve it.
+- **`coFromRev` is an interim proxy** — the revolving book is written down at the
+  portfolio's current statement charge-off intensity (`co / stmt`). It books no new P&L
+  cost (the existing `co`/`ncl` machinery already books that loss); it is a balance-side
+  write-off only, pending Milestone 3b re-founding `dqIn` on balance.
+- **Deferred to Milestone 3b, deliberately not done here:** the `floatA`/`revBal` funding
+  overlap (both currently sit in `assets` uncombined), and revolver ECL (`revBal` is in
+  `assets`/`cof` but not `ecl`). Do not add either without a Master decision first.
+- `fullpayShareByCohort`/`profiles` (the cross-sell full-pay share) is unchanged in 3a —
+  a revolver split arguably affects it, but that is out of scope pending a Master decision.

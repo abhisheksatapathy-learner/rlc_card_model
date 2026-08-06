@@ -58,14 +58,15 @@ let w2=0;for(let i=0;i<T;i++){const rhs=hc.goodAcct[i]+hc.blockedAcct[i]+hc.chur
 approx(w2,0,1e-9,'conservation holds under 5% churn');
 
 console.log('\n=== TEST 8: MONEY-SIDE SANITY ===');
-// Milestone 2 (fee -> interchange swap, unchanged product size): revenue drops from an 8%
-// take on billed volume to ~1.75% interchange, and there is no interest income until
-// Milestone 3. The model is intentionally unprofitable in this state — assert that honestly
-// rather than patch these targets to keep the old (pre-swap) numbers passing.
+// Milestone 3a adds revolving-balance interest income (apr=3%/month at the BSP Circular 1165
+// ceiling, revolveRate=42% placeholder) on top of Milestone 2's interchange-only revenue.
+// Interest income materially narrows the loss (cum M36 improves from ~-P669m to ~-P423m) but
+// still does not fully close it within the 36-month horizon — assert that honestly rather
+// than patch these targets to a preferred number.
 approx(r.beCash===null?1:0,1,0,'no cash breakeven inside 36 months (beCash='+r.beCash+')');
 approx(r.beStat===null?1:0,1,0,'no statutory breakeven inside 36 months (beStat='+r.beStat+')');
 approx(r.beOp===null?1:0,1,0,'no operating breakeven inside 36 months (beOp='+r.beOp+')');
-approx(r.cum[last]/1e6,-669.04,0.01,'cumulative NI M36 ~ -P669m (interchange alone does not cover costs)');
+approx(r.cum[last]/1e6,-422.91,0.001,'cumulative NI M36 ~ -P423m (interest income narrows but does not close the loss)');
 
 console.log('\n=== TEST 9: TIMED SHOCK OFF BY DEFAULT ===');
 // CLAUDE.md non-negotiable: the timed shock lives only in the optional `shocks`
@@ -73,6 +74,56 @@ console.log('\n=== TEST 9: TIMED SHOCK OFF BY DEFAULT ===');
 // move. Verify simulate(DEFAULTS) emits no shk* keys.
 const shkKeys=Object.keys(r).filter(k=>k.startsWith('shk'));
 approx(shkKeys.length,0,0,'simulate(DEFAULTS) emits no shk* keys ('+(shkKeys.slice(0,5).join(',')||'none')+')');
+
+console.log('\n=== TEST 10: REVOLVING BALANCE CONSERVATION (Milestone 3a, every month) ===');
+// revBal[t] == revBal[t-1] + revInt[t] + revCarried[t] - revRepaid[t] - coFromRev[t], checked
+// against the engine's own PUBLISHED r.revInt / r.revCarried / r.revRepaid output arrays (not
+// re-derived from apr). coFromRev is the only reconstructed term, because it has no output
+// array by design (it is a balance-side write-off proxy — see model.js comment above `coFromRev`).
+let worstBal=0;
+for(let i=0;i<T;i++){
+  const prevBal=i?r.revBal[i-1]:0;
+  const coRate=r.stmt[i]>0?Math.min(1,Math.max(0,r.co[i]/r.stmt[i])):0;
+  const coFromRev=(prevBal+r.revInt[i]+r.revCarried[i]-r.revRepaid[i])*coRate;
+  const lhs=r.revBal[i];
+  const rhs=prevBal+r.revInt[i]+r.revCarried[i]-r.revRepaid[i]-coFromRev;
+  const rel=Math.abs(lhs-rhs)/(Math.abs(rhs)||1); worstBal=Math.max(worstBal,rel);
+}
+approx(worstBal,0,1e-12,'revBal roll-forward identity holds all 36 months against published revInt/revCarried/revRepaid');
+console.log('   worst monthly rel error:',worstBal.toExponential(2));
+
+// Independent pin: the published interest array must itself equal revBal[t-1]*apr. This is
+// what makes the roll-forward check above non-tautological rather than trivially true.
+let worstInt=0;
+for(let i=0;i<T;i++){
+  const prevBal=i?r.revBal[i-1]:0;
+  const expected=prevBal*DEFAULTS.apr;
+  const rel=Math.abs(r.revInt[i]-expected)/(Math.abs(expected)||1); worstInt=Math.max(worstInt,rel);
+}
+approx(worstInt,0,1e-12,'revInt[t] == revBal[t-1]*apr every month (revInt[0]=0 since revBal[-1]=0)');
+console.log('   worst monthly rel error:',worstInt.toExponential(2));
+
+let negBal=false; for(let i=0;i<T;i++) if(r.revBal[i]<-1e-6) negBal=true;
+approx(negBal?0:1,1,0,'revBal >= 0 every month');
+let overRepaid=false;
+for(let i=0;i<T;i++){
+  const prevBal=i?r.revBal[i-1]:0;
+  if(r.revRepaid[i]>prevBal+r.revInt[i]+r.revCarried[i]+1e-9) overRepaid=true;
+}
+approx(overRepaid?0:1,1,0,'revRepaid never exceeds outstanding every month');
+
+// Minimum payment must be genuinely respected: repaid >= min(outstanding, max(minPayRate*outstanding, revolverAccts*minPayFloor))
+let minPayViol=false;
+for(let i=0;i<T;i++){
+  const prevBal=i?r.revBal[i-1]:0;
+  const outstanding=prevBal+r.revInt[i]+r.revCarried[i];
+  const revolverAccts=r.actives[i]*DEFAULTS.revolveRate;
+  const minPay=Math.min(outstanding,Math.max(DEFAULTS.minPayRate*outstanding,revolverAccts*DEFAULTS.minPayFloor));
+  if(r.revRepaid[i]<minPay-1e-6) minPayViol=true;
+}
+approx(minPayViol?0:1,1,0,'minimum payment respected every month (revRepaid >= minPay)');
+
+approx(DEFAULTS.apr<=DEFAULTS.aprCap?1:0,1,0,'apr <= aprCap (BSP Circular 1165 ceiling: 3%/month, 36%/year)');
 
 console.log('\n'+(fails===0?'ALL CHECKS PASSED':fails+' CHECK(S) FAILED'));
 process.exit(fails?1:0);

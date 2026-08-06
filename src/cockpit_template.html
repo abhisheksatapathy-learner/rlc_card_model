@@ -587,7 +587,7 @@ function funnelRamp(){
 function ueRows(m){
   const i=m-1, B=R.billed[i]/100;
   if(B<=0) return null;
-  const rev=[["EMI interest",R.emiInt[i]],["Conversion fees",R.revConv[i]],["Penalties collected",R.penColl[i]],["Interchange income",R.revIchg[i]]];
+  const rev=[["EMI interest",R.emiInt[i]],["Conversion fees",R.revConv[i]],["Penalties collected",R.penColl[i]],["Interchange income",R.revIchg[i]],["Interest income",R.revInt[i]]];
   const cost=[["Gross receipts tax",R.grt[i]],["Cost of funds",R.cof[i]],["Net credit losses",R.ncl[i]],["Fraud losses",R.fraud[i]],["Collections",R.collC[i]],["Servicing",R.svcC[i]],["Transaction costs",R.txnC[i]],["Scheme fees",R.schemeC[i]],["Payment processing",R.payC[i]],["Customer acquisition",R.cac[i]],["Credit bureau",R.bureauC[i]],["Onboarding & KYC",R.kycC[i]]];
   return {B,rev:rev.map(([l,v])=>[l,v/B]),cost:cost.map(([l,v])=>[l,v/B]),fixed:R.fixC[i]/B};
 }
@@ -625,7 +625,7 @@ function ue(){
 let pnlMode="val", pnlWY=2;
 const PNL_SUMS={_dcost:["grt","cof","ncl","fraud"]};
 const PNL_ROWS=[
-   ["REVENUE",null],["EMI interest income","emiInt"],["Conversion fee income","revConv"],["Penalty income (collected)","penColl"],["Interchange income","revIchg"],["Total revenue","revTot","total"],
+   ["REVENUE",null],["EMI interest income","emiInt"],["Conversion fee income","revConv"],["Penalty income (collected)","penColl"],["Interchange income","revIchg"],["Interest income","revInt"],["Total revenue","revTot","total"],
    ["DIRECT COSTS",null],["Gross receipts tax","grt"],["Cost of funds","cof"],["Net credit losses (cash)","ncl"],["Fraud losses","fraud"],["Total direct costs","_dcost","total"],
    ["OPERATING COSTS",null],["Customer acquisition (CAC)","cac"],["Credit bureau (TransUnion)","bureauC"],["Onboarding & KYC","kycC"],["Servicing","svcC"],["Transaction costs","txnC"],["Collections","collC"],["Scheme fees","schemeC"],["Payment processing","payC"],["Fixed opex (memo)","fixC","mut"],["Total operating costs","opex","total"],
    ["RESULT",null],["Pre-tax income","pretax"],["Net income — management","ni","total"],["Provision expense (PFRS 9)","prov"],["Net income — statutory","niStat","total"],["Cumulative NI — management","cum","total"],["Cumulative NI — statutory","cumStat","total"]];
@@ -634,6 +634,7 @@ const PNL_DESC={
   revConv:"One-off fee to convert a balance into EMI",
   penColl:"Late-payment penalties actually collected from delinquents",
   revIchg:"Scheme interchange earned on customer card spend",
+  revInt:"Monthly interest on balances customers carry",
   revTot:"All income the product earns before any costs",
   grt:"Philippine tax charged on gross revenue",
   cof:"Interest the bank pays to fund customer balances",

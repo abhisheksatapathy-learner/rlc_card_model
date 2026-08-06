@@ -77,5 +77,11 @@
   "premConv": 0.12,
   "premLTV": 38000,
   "premCACavoided": 3500,
-  "premDiscount": 0.15
+  "premDiscount": 0.15,
+  "apr": 0.03,
+  "aprCap": 0.03,
+  "revolveRate": 0.42,
+  "payRate": 0.28,
+  "minPayRate": 0.05,
+  "minPayFloor": 500
 }

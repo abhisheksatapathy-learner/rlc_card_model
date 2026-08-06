@@ -164,7 +164,8 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
     keys = ["billed", "billedOm", "actives", "activesOm", "stmt", "lossP", "dqIn", "dqTot",
             "co", "recov", "cureF", "cureE", "penPool", "penColl",
             "emiOrig", "emiInt", "emiPrin", "emiDef", "emiOut", "floatA", "assets",
-            "revConv", "revIchg", "revTot", "grt", "cof", "ncl", "fraud",
+            "revConv", "revIchg", "revInt", "revTot", "revBal", "revRepaid", "revCarried",
+            "grt", "cof", "ncl", "fraud",
             "cac", "bureauC", "kycC", "svcC", "txnC", "collC", "payC", "fixC", "schemeC", "opex",
             "pretax", "ni", "cum", "ecl", "prov", "niStat", "cumStat", "cumOp",
             "profiles", "unitLoss", "grossAdd", "netActive", "blockedAcct", "goodAcct",
@@ -183,6 +184,7 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
     blkAcct = [0.0] * 6
     churnedCum = 0.0
     chargedOffCum = 0.0
+    revBal = 0.0
 
     for t in range(1, T + 1):
         i = t - 1
@@ -253,14 +255,49 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
             emiDef += (1 - P["t3"]) * emiOrigHist[t - 4] * dBlendHist[t - 4]
         emiOut = max(0.0, emiOut + emiOrig - emiPrin - emiDef)
 
+        # ---- Revolving balance (Milestone 3a) ------------------------------------------
+        # The statement already splits three ways in this engine: dqIn goes to the
+        # delinquency machinery, planned goes to the EMI sub-book, and the residual
+        # (stmt - dqIn - planned) was previously assumed paid in full. The revolve split
+        # applies ONLY to that residual, so no peso is counted twice: (1 - revolveRate) of
+        # the residual is the transactor share, paid in full, generating no interest.
+        # Interest capitalizes (joins the balance) and is itself subject to the payment
+        # split — this is how PH card billing works. Minimum payment is respected:
+        # repaid >= minPay, where minPay is max(minPayRate * outstanding, per-account
+        # floor) bounded by outstanding. minPayFloor is a per-account peso amount in a
+        # portfolio-level model, so it is scaled by actives * revolveRate (the revolving
+        # account count), not by all actives. coFromRev is an INTERIM proxy: the revolving
+        # book is written down at the portfolio's current statement charge-off intensity
+        # (co / stmt). It is a balance-side write-off only — it books NO new P&L cost,
+        # because the existing co/ncl machinery already books that loss; it will be
+        # replaced in Milestone 3b when dqIn is re-founded on balance. Interest is not
+        # accrued on charged-off balances because coFromRev removes balance at the close of
+        # month t, before month t+1 accrues. The floatA/revBal funding overlap and revolver
+        # ECL are deliberately deferred to Milestone 3b — revBal enters assets (and cof)
+        # but not ecl.
+        opening = revBal
+        intBilled = opening * P["apr"]
+        carried = (stmt - dqIn - planned) * P["revolveRate"]
+        outstanding = opening + intBilled + carried
+        revolverAccts = actives * P["revolveRate"]
+        minPay = min(outstanding, max(P["minPayRate"] * outstanding, revolverAccts * P["minPayFloor"]))
+        repaid = min(outstanding, max(minPay, P["payRate"] * outstanding))
+        revBalPre = outstanding - repaid
+        coRate = min(1.0, max(0.0, co / stmt)) if stmt > 0 else 0.0
+        coFromRev = revBalPre * coRate
+        revBal = revBalPre - coFromRev
+        revInt = intBilled
+        revRepaid = repaid
+        revCarried = carried
+
         # revenue
         revConv = (planned + cureE) * P["convFee"]
         revIchg = billed * ((1 - P["intlShare"]) * P["ichgDom"] + P["intlShare"] * P["ichgIntl"])
-        revTot = revConv + revIchg + emiInt + penColl
+        revTot = revConv + revIchg + emiInt + penColl + revInt
 
         floatA = stmt * P["floatm"]
         dqTot = sum(dq)
-        assets = floatA + dqTot + emiOut
+        assets = floatA + dqTot + emiOut + revBal
         cof = assets * P["buf"] * P["cof"] / 12
         ncl = co - recov + emiDef
         fraud = (billed - billedOm) * P["fraudOwn"] + billedOm * P["fraudOm"]
@@ -313,7 +350,8 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
                     lossP=lossP, dqIn=dqIn, dqTot=dqTot, co=co, recov=recov, cureF=cureF, cureE=cureE,
                     penPool=penPool, penColl=penColl, emiOrig=emiOrig, emiInt=emiInt, emiPrin=emiPrin,
                     emiDef=emiDef, emiOut=emiOut, floatA=floatA, assets=assets, revConv=revConv,
-                    revIchg=revIchg, revTot=revTot, grt=grt, cof=cof, ncl=ncl, fraud=fraud, cac=cac,
+                    revIchg=revIchg, revInt=revInt, revTot=revTot, revBal=revBal, revRepaid=revRepaid,
+                    revCarried=revCarried, grt=grt, cof=cof, ncl=ncl, fraud=fraud, cac=cac,
                     bureauC=bureauC, kycC=kycC, svcC=svcC, txnC=txnC, collC=collC, payC=payC, fixC=fixC,
                     schemeC=schemeC,
                     opex=opex, pretax=pretax, ni=ni, ecl=ecl, prov=prov, niStat=niStat, profiles=prof,

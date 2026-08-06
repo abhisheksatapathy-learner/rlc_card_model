@@ -24,6 +24,19 @@ const DEFAULTS = {
   lossMult: 1.0,
   // cross-sell (feeder economics)
   premConv: 0.12, premLTV: 38000, premCACavoided: 3500, premDiscount: 0.15,
+  // Revolving balance & interest income (Milestone 3a). apr sits AT the BSP Circular 1165
+  // (19 Jan 2023) ceiling of 3%/month (36%/year) on unpaid outstanding credit card balance;
+  // aprCap is that ceiling as an explicit parameter (BSP reviews it every 6 months) so it is
+  // never a buried constant. Do not raise apr above aprCap without a regulatory check.
+  apr: 0.03, aprCap: 0.03,
+  // revolveRate is PLACEHOLDER — share of the non-delinquent, non-EMI statement carried
+  // rather than paid in full. This is the model's headline sensitivity — the card
+  // equivalent of the RLC's willingness-to-pay question — a placeholder pending pilot data.
+  revolveRate: 0.42,
+  // payRate is PLACEHOLDER — average monthly behavioural repayment rate on outstanding
+  // revolving balance (exceeds the regulatory minimum).
+  payRate: 0.28,
+  minPayRate: 0.05, minPayFloor: 500,
 };
 
 function emiSched(rate, tenor) {
@@ -120,7 +133,8 @@ function simulate(P, shocks) {
   const out = { billed: M(), billedOm: M(), actives: M(), activesOm: M(), stmt: M(), lossP: M(), dqIn: M(),
     dqTot: M(), co: M(), recov: M(), cureF: M(), cureE: M(), penPool: M(), penColl: M(),
     emiOrig: M(), emiInt: M(), emiPrin: M(), emiDef: M(), emiOut: M(), floatA: M(), assets: M(),
-    revConv: M(), revIchg: M(), revTot: M(), grt: M(), cof: M(), ncl: M(), fraud: M(),
+    revConv: M(), revIchg: M(), revInt: M(), revTot: M(), revBal: M(), revRepaid: M(), revCarried: M(),
+    grt: M(), cof: M(), ncl: M(), fraud: M(),
     cac: M(), bureauC: M(), kycC: M(), svcC: M(), txnC: M(), collC: M(), payC: M(), fixC: M(), schemeC: M(), opex: M(),
     pretax: M(), ni: M(), cum: M(), ecl: M(), prov: M(), niStat: M(), cumStat: M(),
     newAcc: tot.slice(), ownOrig: own, omOrig: om, profiles: M(), unitLoss: M(), cumOp: M(),
@@ -131,7 +145,7 @@ function simulate(P, shocks) {
   let goodAcct = 0; const blkAcct = [0, 0, 0, 0, 0, 0];
   let churnedCum = 0, chargedOffCum = 0;
 
-  let dq = [0, 0, 0, 0, 0, 0], penPool = 0, emiOut = 0, eclPrev = 0;
+  let dq = [0, 0, 0, 0, 0, 0], penPool = 0, emiOut = 0, eclPrev = 0, revBal = 0;
   const emiOrigNetHist = [], emiOrigHist = [], dBlendHist = [], coHist = [];
   const fullpayShareByCohort = new Array(T).fill(0);
 
@@ -195,15 +209,48 @@ function simulate(P, shocks) {
     if (t - 3 >= 1) emiDef += (1 - P.t3) * emiOrigHist[t - 4] * dBlendHist[t - 4];
     emiOut = Math.max(0, emiOut + emiOrig - emiPrin - emiDef);
 
+    // ---- Revolving balance (Milestone 3a) ----------------------------------------------
+    // The statement already splits three ways in this engine: dqIn goes to the delinquency
+    // machinery, planned goes to the EMI sub-book, and the residual (stmt - dqIn - planned)
+    // was previously assumed paid in full. The revolve split applies ONLY to that residual,
+    // so no peso is counted twice: (1 - revolveRate) of the residual is the transactor share,
+    // paid in full, generating no interest. Interest capitalizes (joins the balance) and is
+    // itself subject to the payment split — this is how PH card billing works. Minimum
+    // payment is respected: repaid >= minPay, where minPay is
+    // max(minPayRate * outstanding, per-account floor) bounded by outstanding. minPayFloor is
+    // a per-account peso amount in a portfolio-level model, so it is scaled by
+    // actives * revolveRate (the revolving account count), not by all actives. coFromRev is
+    // an INTERIM proxy: the revolving book is written down at the portfolio's current
+    // statement charge-off intensity (co / stmt). It is a balance-side write-off only — it
+    // books NO new P&L cost, because the existing co/ncl machinery already books that loss;
+    // it will be replaced in Milestone 3b when dqIn is re-founded on balance. Interest is not
+    // accrued on charged-off balances because coFromRev removes balance at the close of
+    // month t, before month t+1 accrues. The floatA/revBal funding overlap and revolver ECL
+    // are deliberately deferred to Milestone 3b — revBal enters assets (and cof) but not ecl.
+    const opening = revBal;
+    const intBilled = opening * P.apr;
+    const carried = (stmt - dqIn - planned) * P.revolveRate;
+    const outstanding = opening + intBilled + carried;
+    const revolverAccts = actives * P.revolveRate;
+    const minPay = Math.min(outstanding, Math.max(P.minPayRate * outstanding, revolverAccts * P.minPayFloor));
+    const repaid = Math.min(outstanding, Math.max(minPay, P.payRate * outstanding));
+    const revBalPre = outstanding - repaid;
+    const coRate = stmt > 0 ? Math.min(1, Math.max(0, co / stmt)) : 0;
+    const coFromRev = revBalPre * coRate;
+    revBal = revBalPre - coFromRev;
+    const revInt = intBilled;
+    const revRepaid = repaid;
+    const revCarried = carried;
+
     // revenue
     const revConv = (planned + cureE) * P.convFee;
     const revIchg = billed * ((1 - P.intlShare) * P.ichgDom + P.intlShare * P.ichgIntl);
-    const revTot = revConv + revIchg + emiInt + penColl;
+    const revTot = revConv + revIchg + emiInt + penColl + revInt;
 
     // assets & costs
     const floatA = stmt * P.floatm;
     const dqTot = dq.reduce((a, b) => a + b, 0);
-    const assets = floatA + dqTot + emiOut;
+    const assets = floatA + dqTot + emiOut + revBal;
     const cof = assets * P.buf * P.cof / 12;
     const ncl = co - recov + emiDef;
     const fraud = (billed - billedOm) * P.fraudOwn + billedOm * P.fraudOm;
@@ -258,7 +305,8 @@ function simulate(P, shocks) {
     out.penPool[i] = penPool; out.penColl[i] = penColl;
     out.emiOrig[i] = emiOrig; out.emiInt[i] = emiInt; out.emiPrin[i] = emiPrin; out.emiDef[i] = emiDef; out.emiOut[i] = emiOut;
     out.floatA[i] = floatA; out.assets[i] = assets;
-    out.revConv[i] = revConv; out.revIchg[i] = revIchg; out.revTot[i] = revTot;
+    out.revConv[i] = revConv; out.revIchg[i] = revIchg; out.revInt[i] = revInt; out.revTot[i] = revTot;
+    out.revBal[i] = revBal; out.revRepaid[i] = revRepaid; out.revCarried[i] = revCarried;
     out.grt[i] = grt; out.cof[i] = cof; out.ncl[i] = ncl; out.fraud[i] = fraud;
     out.cac[i] = cac; out.bureauC[i] = bureauC; out.kycC[i] = kycC; out.svcC[i] = svcC; out.txnC[i] = txnC;
     out.collC[i] = collC; out.payC[i] = payC; out.fixC[i] = fixC; out.schemeC[i] = schemeC; out.opex[i] = opex;
