@@ -22,6 +22,45 @@ T = 36
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 
+# Share of a segment's statement residual that is CARRIED rather than paid in full.
+# This is the DEFINITION of the three states, not a tunable — a "full" payer carries
+# nothing by definition. "partial" and "minimum" both carry the statement forward and are
+# distinguished by how fast they then repay the balance (payRateBySeg), not by how much of
+# the statement they carry.
+CARRY_BY_SEG = [0.0, 1.0, 1.0]
+
+
+def row_vec_times_matrix(v, M):
+    """out[j] = sum_i v[i]*M[i][j] — row vector times row-stochastic matrix. Explicit
+    nested loops (no numpy.dot), mirroring model.js exactly for bit-exact parity."""
+    out = [0.0, 0.0, 0.0]
+    for j in range(3):
+        s = 0.0
+        for i in range(3):
+            s += v[i] * M[i][j]
+        out[j] = s
+    return out
+
+
+def stationary_dist(M):
+    """Stationary distribution of a 3x3 row-stochastic matrix via power iteration. Explicit
+    nested loops (no numpy) so JS and Python have identical floating-point operation order
+    and parity stays bit-exact."""
+    pi = [1 / 3, 1 / 3, 1 / 3]
+    for _ in range(10000):
+        nxt = [0.0, 0.0, 0.0]
+        for j in range(3):
+            s = 0.0
+            for i in range(3):
+                s += pi[i] * M[i][j]
+            nxt[j] = s
+        s = nxt[0] + nxt[1] + nxt[2]
+        if s > 0:
+            pi = [nxt[0] / s, nxt[1] / s, nxt[2] / s]
+        else:
+            pi = nxt
+    return pi
+
 
 def load_curves(path=None) -> dict:
     with open(path or DATA / "curves.json") as f:
@@ -169,9 +208,17 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
             "cac", "bureauC", "kycC", "svcC", "txnC", "collC", "payC", "fixC", "schemeC", "opex",
             "pretax", "ni", "cum", "ecl", "prov", "niStat", "cumStat", "cumOp",
             "profiles", "unitLoss", "grossAdd", "netActive", "blockedAcct", "goodAcct",
-            "cumGross", "netAdd", "churnedCumAcct", "chargedOffCumAcct"]
+            "cumGross", "netAdd", "churnedCumAcct", "chargedOffCumAcct",
+            # ---- Payment-behaviour segments (Milestone 3c) ----
+            "segAcctFull", "segAcctPart", "segAcctMin", "segBalFull", "segBalPart", "segBalMin",
+            "revolveRateEff", "payRateEff", "stmtResidual"]
     out = {k: np.zeros(T) for k in keys}
     out["ownOrig"] = own.copy(); out["newAcc"] = tot.copy(); out["omOrig"] = om.copy()
+
+    # Stationary distribution of payMigrate — a calibration anchor, not consumed by the
+    # monthly loop. Computed once, outside the loop.
+    paySegStationary = stationary_dist(P["payMigrate"])
+    out["paySegStationary"] = np.array(paySegStationary)
 
     dq = [0.0] * 6
     penPool = 0.0
@@ -185,6 +232,10 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
     churnedCum = 0.0
     chargedOffCum = 0.0
     revBal = 0.0
+    # segAcct/segBal (Milestone 3c) — good-standing accounts / revolving balance partitioned
+    # by payment segment. segAcct is a partition of goodAcct; segBal is a partition of revBal.
+    segAcct = [0.0, 0.0, 0.0]
+    segBal = [0.0, 0.0, 0.0]
 
     for t in range(1, T + 1):
         i = t - 1
@@ -298,48 +349,81 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
             emiDef += (1 - P["t3"]) * emiOrigHist[t - 4] * dBlendHist[t - 4]
         emiOut = max(0.0, emiOut + emiOrig - emiPrin - emiDef)
 
-        # ---- Revolving balance (Milestone 3b) -------------------------------------------
-        # The statement still splits three ways: dqInStmt to delinquency, planned to the EMI
-        # sub-book, and the residual (stmt - dqInStmt - planned) either paid in full
-        # (transactor) or carried (revolver) per revolveRate — unchanged from 3a. Interest
-        # capitalizes (joins the balance) and is itself subject to the payment split,
-        # matching PH card billing. Minimum payment is respected: repaid >= minPay, where
-        # minPay is max(minPayRate * outstanding, per-account floor) bounded by outstanding.
-        # minPayFloor is a per-account peso amount, so it is scaled by revolverAccts — the
-        # OPENING (prior month's closing) goodAcct * revolveRate (Milestone 3b, item 5):
-        # actives (3a's basis) is only the TRANSACTING share and undercounts accounts that
-        # carry a balance without transacting this month. goodAcct is used here, before the
-        # account state machine (further down this loop) overwrites it for month t — at this
-        # point it still holds the month t-1 closing value, which is what "opening" means.
+        # ---- Revolving balance (Milestone 3c: segmented payment behaviour) ---------------
+        # Payment behaviour used to be two scalars (revolveRate/payRate) on a POOLED
+        # balance. Real card payment behaviour is strongly bimodal, and a portfolio-level
+        # max() for the minimum payment is not the sum of per-account max() (Jensen) — a
+        # pooled floor is wrong, not just imprecise. Three PERFORMING states (full/partial/
+        # minimum) now migrate monthly on a row-stochastic 3x3 matrix and are repaid at
+        # per-segment rates. Delinquency is NOT a fourth state — it stays the dq[] six-bucket
+        # cascade's job; accounts leave the performing matrix into dq[0] via the existing
+        # inflowAcct path and re-enter on cure.
         #
-        # Balance-sourced delinquency: dqInBal pesos of the OPENING balance already entered
-        # dq[0] above. revDq removes that same money from revBal — never re-derived,
-        # published as its own output array — guarded so it can never exceed what's left
-        # after this month's repayment, and revBal is floored at 0 as a second, redundant
-        # safety net.
-        #
-        # Interest-reversal decision (deliberate, not implicit): interest accrued this month
-        # (intBilled) is recognized as revenue this month regardless of whether the principal
-        # it capitalizes into later goes delinquent. It is NOT reversed out of revenue
-        # retroactively. Instead, because dqInBal is drawn from the OPENING balance (before
-        # this month's interest/carry/repayment), any interest capitalized THIS month that is
-        # never collected becomes part of the exposure base for a FUTURE month's dqInBal
-        # draw, ages through dq[], and is written off via the existing co/ncl path then — the
-        # same treatment as principal. This was chosen over revenue reversal because it
-        # requires no new mechanism: the same single cascade that already prices statement
-        # risk prices balance risk, one month lagged.
-        intBilled = opening * P["apr"]
-        carried = (stmt - dqInStmt - planned) * P["revolveRate"]
-        outstanding = opening + intBilled + carried
-        revolverAccts = goodAcct * P["revolveRate"]
-        minPay = min(outstanding, max(P["minPayRate"] * outstanding, revolverAccts * P["minPayFloor"]))
-        repaid = min(outstanding, max(minPay, P["payRate"] * outstanding))
-        revBalPre = outstanding - repaid
-        revDq = min(revBalPre, max(0.0, dqInBal))
-        revBal = max(0.0, revBalPre - revDq)
+        # (a) Migrate the OPENING performing state (both accounts and balance, on the same
+        # matrix — rows are stochastic so both sums are preserved; average balance per
+        # account within a segment is assumed uniform, so segBal x M is the balance carried
+        # by the migrating accounts). segAcct/segBal still hold month t-1's CLOSING values
+        # here — the account state machine (further down this loop) hasn't touched them yet.
+        segAcctIn = row_vec_times_matrix(segAcct, P["payMigrate"])
+        segBalIn = row_vec_times_matrix(segBal, P["payMigrate"])
+        # (b) Segment weights — account shares of the opening, post-migration performing
+        # book. Falls back to paySegMix0 when the book is empty (month 1), which is what
+        # makes month 1 reduce exactly to 3b's constant revolveRate.
+        segAcctTot = segAcctIn[0] + segAcctIn[1] + segAcctIn[2]
+        if segAcctTot > 0:
+            w = [segAcctIn[0] / segAcctTot, segAcctIn[1] / segAcctTot, segAcctIn[2] / segAcctTot]
+        else:
+            w = [P["paySegMix0"][0], P["paySegMix0"][1], P["paySegMix0"][2]]
+        # (c) Per-segment revolving arithmetic. stmtResidual is the residual not going to
+        # delinquency or the EMI sub-book — computed once, reused here and for
+        # transactorAmt below (Milestone 3c also publishes it as its own output array).
+        stmtResidual = stmt - dqInStmt - planned
+        segInt = [0.0, 0.0, 0.0]; segCarr = [0.0, 0.0, 0.0]; segOut = [0.0, 0.0, 0.0]
+        segRepaid = [0.0, 0.0, 0.0]; segPre = [0.0, 0.0, 0.0]; segDq = [0.0, 0.0, 0.0]
+        for s in range(3):
+            segInt[s] = segBalIn[s] * P["apr"]
+            segCarr[s] = stmtResidual * w[s] * CARRY_BY_SEG[s]
+            segOut[s] = segBalIn[s] + segInt[s] + segCarr[s]
+            # Minimum payment PER SEGMENT. This is the point of the refactor: a
+            # portfolio-level max() is not the sum of per-account max() (Jensen), so the
+            # floor is now applied where the per-account count actually lives. Bounded by
+            # segOut[s], so a zero-balance segment can never be made to pay.
+            minPayS = min(segOut[s], max(P["minPayRate"] * segOut[s], segAcctIn[s] * P["minPayFloor"]))
+            segRepaid[s] = min(segOut[s], max(minPayS, P["payRateBySeg"][s] * segOut[s]))
+            segPre[s] = segOut[s] - segRepaid[s]
+        # Balance-sourced delinquency, allocated PROPORTIONALLY to each segment's
+        # POST-REPAYMENT balance (segPre), NOT its opening balance (segBalIn) — a Milestone
+        # 3c review correction. Allocating to the opening balance while clamping at segPre
+        # mixes two different bases: segment 0 ("full") repays in full by definition, so
+        # segPre[0] == 0 EXACTLY every month, and any opening-balance share routed to it was
+        # silently destroyed by the clamp — money entered dq[] (via the unaffected aggregate
+        # dqIn) that was never actually removed from revBal, a real double-count. Money the
+        # customer just repaid cannot go delinquent; the only coherent basis is the balance
+        # that SURVIVES this month's repayment. This also restores the intended aggregate
+        # identity exactly: sum(segDq) == min(revBalPre, max(0,dqInBal)), the pooled 3b
+        # quantity, because sum(segPre) == revBalPre and a per-segment clamp can only bind if
+        # the pooled clamp binds — which is what makes 3c genuinely behaviour-preserving on
+        # the credit side (the milestone's stated requirement). Nothing segment-specific is
+        # assumed here (that stays Milestone 3d's job): every surviving peso still bears the
+        # identical portfolio unit-loss rate; the allocation is mechanically forced by what
+        # balance exists after repayment, not by segment risk.
+        segPreTot = segPre[0] + segPre[1] + segPre[2]
+        for s in range(3):
+            share = segPre[s] / segPreTot if segPreTot > 0 else 0.0
+            segDq[s] = min(segPre[s], max(0.0, dqInBal * share))
+            segBal[s] = max(0.0, segPre[s] - segDq[s])
+        intBilled = segInt[0] + segInt[1] + segInt[2]
+        carried = segCarr[0] + segCarr[1] + segCarr[2]
+        outstanding = segOut[0] + segOut[1] + segOut[2]
+        repaid = segRepaid[0] + segRepaid[1] + segRepaid[2]
+        revDq = segDq[0] + segDq[1] + segDq[2]
+        revBal = segBal[0] + segBal[1] + segBal[2]
         revInt = intBilled
         revRepaid = repaid
         revCarried = carried
+        # Derived outputs replacing the retired revolveRate/payRate scalars.
+        revolveRateEff = carried / stmtResidual if stmtResidual != 0 else 0.0
+        payRateEff = repaid / outstanding if outstanding > 0 else 0.0
 
         # revenue
         revConv = (planned + cureE) * P["convFee"]
@@ -358,7 +442,9 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         # top of the grace window (settlement slack, early/late payers), reconciling its role
         # rather than silently retiring an existing DEFAULTS key that Excel builder rows
         # still reference.
-        transactorAmt = (stmt - dqInStmt - planned) * (1 - P["revolveRate"])
+        # transactorAmt (Milestone 3c) is the non-carrying share of stmtResidual —
+        # structurally the full-payer share, since CARRY_BY_SEG[0] = 0.
+        transactorAmt = stmtResidual * (w[0] * (1 - CARRY_BY_SEG[0]) + w[1] * (1 - CARRY_BY_SEG[1]) + w[2] * (1 - CARRY_BY_SEG[2]))
         # floatA can go negative under an extreme lossMult (dqInStmt + planned exceeding stmt)
         # — unreachable from the cockpit UI and realistic demand paths.
         floatA = transactorAmt * (P["graceDays"] / 30) * P["floatm"]
@@ -398,7 +484,7 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         # rate scales TRANSACTING accounts (transactingPre, this month's billed population)
         # into blocked accounts, so the numerator must stay statement-sourced too — the
         # balance-sourced share has no independent account-level basis here and is left to
-        # the money-side cascade only (see revolverAccts above for the account-side
+        # the money-side cascade only (see segAcctIn above for the account-side
         # treatment of the revolving book). Not in the Milestone 3b brief's scope; flagged
         # in the report as a judgment call.
         pdqAcct = dqInStmt / stmt if stmt > 0 else 0.0
@@ -417,6 +503,23 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         chargedOffCum += coAcct
         blocked = sum(blkAcct)
         netActive = goodAcct * actShare
+
+        # segAcct is a partition of goodAcct (Milestone 3c). Every flow the aggregate state
+        # machine applies is applied here too: new originations enter at paySegMix0, and
+        # churn / delinquency inflow / cures are allocated proportionally to the opening
+        # performing mix (segment-specific credit risk is Milestone 3d). Because paySegMix0
+        # sums to 1 and every other flow is proportional, sum(segAcct) == goodAcct holds
+        # structurally — audit.js pins it rather than the engine renormalizing, so a genuine
+        # divergence fails LOUDLY instead of being silently rescaled. The one way it can
+        # diverge is goodAcct's max(0.0, ...) clamp binding; that is a real event worth
+        # failing on, not something to paper over. Do NOT renormalize segAcct to goodAcct,
+        # and do NOT add a per-segment max(0.0, ...) clamp — it would silently break the
+        # partition.
+        for s in range(3):
+            segShare = segAcctIn[s] / segAcctTot if segAcctTot > 0 else P["paySegMix0"][s]
+            segAcct[s] = (segAcctIn[s] + tot[i] * P["paySegMix0"][s]
+                          - churnOutAcct * segShare - inflowAcct * segShare
+                          + (curesAcct + emiResAcct) * segShare)
 
         # profiles: accounts aged >= 6 weighted by full-pay share. Uses dqInStmt
         # (Milestone 3b), not the combined dqIn — this is "share of THIS statement", same
@@ -439,7 +542,10 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
                     opex=opex, pretax=pretax, ni=ni, ecl=ecl, prov=prov, niStat=niStat, profiles=prof,
                     unitLoss=(lossP / billed if billed > 0 else 0.0), grossAdd=tot[i], netActive=netActive,
                     blockedAcct=blocked, goodAcct=goodAcct, churnedCumAcct=churnedCum,
-                    chargedOffCumAcct=chargedOffCum)
+                    chargedOffCumAcct=chargedOffCum,
+                    segAcctFull=segAcct[0], segAcctPart=segAcct[1], segAcctMin=segAcct[2],
+                    segBalFull=segBal[0], segBalPart=segBal[1], segBalMin=segBal[2],
+                    revolveRateEff=revolveRateEff, payRateEff=payRateEff, stmtResidual=stmtResidual)
         for k, val in vals.items():
             out[k][i] = val
         out["cum"][i] = (out["cum"][i - 1] if i else 0) + ni

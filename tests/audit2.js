@@ -58,8 +58,14 @@ approx(hiLoss.cum[last]<r.cum[last]?1:0,1,0,'higher losses -> lower cumulative p
 const loApr=simulate(Object.assign({},DEFAULTS,{apr:0.015}));
 approx(r.revInt[last]>loApr.revInt[last]?1:0,1,0,'higher apr (DEFAULTS at cap) -> higher revInt at M36 than a legal lower-apr run');
 approx(r.cum[last]>loApr.cum[last]?1:0,1,0,'higher apr (DEFAULTS at cap) -> higher cumulative profit at M36 than a legal lower-apr run');
-const hiRevolve=simulate(Object.assign({},DEFAULTS,{revolveRate:0.6}));
-approx(hiRevolve.revBal[last]>r.revBal[last]?1:0,1,0,'higher revolveRate -> higher revBal at M36');
+// revolveRate is retired as an input (Milestone 3c) — the carry share is now the blend of
+// paySegMix0 against CARRY_BY_SEG. Compare two runs differing ONLY in paySegMix0, both at
+// payMigrate = identity (so the entry mix is not pulled toward the stationary distribution):
+// a low-carry mix (blended carry 0.20) vs a high-carry mix (blended carry 0.60).
+const IDENTITY_J=[[1,0,0],[0,1,0],[0,0,1]];
+const loRevolve=simulate(Object.assign({},DEFAULTS,{paySegMix0:[0.80,0.10,0.10],payMigrate:IDENTITY_J}));
+const hiRevolve=simulate(Object.assign({},DEFAULTS,{paySegMix0:[0.40,0.30,0.30],payMigrate:IDENTITY_J}));
+approx(hiRevolve.revBal[last]>loRevolve.revBal[last]?1:0,1,0,'higher-carry paySegMix0 -> higher revBal at M36');
 
 console.log('\n'+(fails===0?'ALL MONEY CHECKS PASSED':fails+' FAILED'));
 process.exit(fails?1:0);

@@ -114,6 +114,28 @@ silently diverge.
 share — it deliberately excludes blocked accounts, which are still on the books but not
 transacting.
 
+### Payment-behaviour segments (Milestone 3c)
+
+Real card payment behaviour is strongly bimodal — not well captured by a single average
+repayment rate on a pooled balance. The revolving book is split into three **PERFORMING**
+states: `full` (pays the statement in full), `partial`, and `minimum`. Accounts and balance
+both migrate monthly on a row-stochastic 3x3 matrix, and each state is repaid at its own rate,
+subject to the same BSP minimum-payment floor applied per state rather than pooled.
+
+Delinquency is **not** a fourth state. The matrix governs performing accounts only — an
+account that stops paying leaves the matrix into the existing six-bucket `dq[]` cascade via
+the same inflow path every other delinquency uses, and re-enters on cure. Two representations
+of delinquency would double-count it; this keeps there to being exactly one.
+
+The matrix's **stationary distribution** — where the segment mix converges if held constant
+long enough — is a calibration anchor: it tells you what the book looks like at steady state
+independent of the starting mix, and is a natural check point against real portfolio data
+once it exists.
+
+All three segment parameters (the origination mix, the per-segment repayment rates, and the
+migration matrix) are **PLACEHOLDER**, pending pilot data, the same status `revolveRate` and
+`payRate` carried before they were retired as inputs in this milestone.
+
 ### Timed shock
 
 A crisis that **arrives, bites, and passes** — distinct from the sustained scenario buttons,
@@ -157,7 +179,10 @@ and skipping a step leaves an artifact silently stale:
 2. `node build/regen_reference.js` — regenerate `data/assumptions_v5.json` (which the Python
    engine reads) and `data/js_reference.json` (which Excel and the parity checks validate
    against). **This must run before step 4.**
-3. `node tests/audit.js && node tests/audit2.js` — conservation and money identities.
+3. `node tests/audit.js && node tests/audit2.js && node tests/reduction.js` — conservation
+   and money identities, plus (Milestone 3c) the degenerate-reduction regression that pins
+   the segmented payment model back onto the frozen Milestone 3b engine under a
+   parameterisation that collapses the three segments to 3b's pooled `revolveRate`/`payRate`.
 4. `make excel` — rebuild the workbook in five ordered passes, then recalculate and confirm
    zero formula errors and all Model Check rows reading OK.
 5. `python3 build/assemble_cockpit.py` — reassemble and re-harden the cockpit. Hardening is

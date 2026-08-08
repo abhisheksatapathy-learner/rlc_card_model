@@ -39,6 +39,7 @@ function Step-Regen {
 function Step-Test {
     Invoke-Step "node" @("tests/audit.js")
     Invoke-Step "node" @("tests/audit2.js")
+    Invoke-Step "node" @("tests/reduction.js")
 }
 
 function Step-Check {

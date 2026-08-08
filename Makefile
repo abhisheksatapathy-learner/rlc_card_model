@@ -13,6 +13,7 @@ regen:
 test:
 	node tests/audit.js
 	node tests/audit2.js
+	node tests/reduction.js
 
 ## Cross-artifact drift check (JS vs Python vs builders vs shipped cockpit)
 check:

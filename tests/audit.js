@@ -58,24 +58,43 @@ let w2=0;for(let i=0;i<T;i++){const rhs=hc.goodAcct[i]+hc.blockedAcct[i]+hc.chur
 approx(w2,0,1e-9,'conservation holds under 5% churn');
 
 console.log('\n=== TEST 8: MONEY-SIDE SANITY ===');
-// Milestone 3b moves cum NI M36 from -P422.91m (3a) to -P513.53m: a -P90.63m swing.
-// Reconciled line by line against the 3a engine at b360ee6, cumulative over 36 months:
-//   opex   +P62.93m  entirely collections cost (collC), scaled by a larger dqTot
-//   ncl    +P61.64m  the revolving book now carries credit cost; 3a charged it nothing
-//   revTot -P38.68m  revInt -P56.37m (revDq drains the balance), net of convFee/emiInt gains
-//   cof    -P70.69m  the float rework moved funding cost DOWN, not up: floatA funds only the
-//                    transactor leg now, not the whole statement, so assets shrink
-//   grt    -P1.93m   gross receipts tax follows revTot
-//   fraud   P0.00m   unchanged
-// Reconciliation: -38.68 (revTot) +1.93 (grt) +70.69 (cof) -61.64 (ncl) -62.93 (opex) = -90.63.
-// Opex is the largest single driver of the increase; the float rework is the largest OFFSET.
-// The direction is correct — 3a's coFromRev proxy booked no P&L cost for the revolving book
-// at all, which was the bug (see CLAUDE.md Milestone 3b state). Assert the new number
-// honestly rather than patch it to a preferred figure.
+// Milestone 3c moves cum NI M36 from -P513.53m (3b, frozen fixture) to -P451.39m: a
+// +P62.15m swing (a smaller loss). Reconciled line by line against tests/fixtures/
+// model_3b_frozen.js at DEFAULTS, cumulative over 36 months:
+//   revTot +P181.58m  revInt +P170.99m is the dominant driver (see below), plus revConv
+//                     +P4.57m and emiInt +P6.03m (both follow the larger carried balance)
+//   grt     -P9.08m   gross receipts tax follows revTot (a cost, so it SUBTRACTS from NI)
+//   cof    -P35.61m   assets grow with the larger revBal, so funding cost rises (a cost)
+//   ncl    -P36.39m   the revolving book is bigger, so balance-sourced delinquency (revDq)
+//                     is bigger too (a cost)
+//   opex   -P38.36m   entirely collC (dqTot-driven collections cost), which rises with the
+//                     bigger delinquent stock (a cost)
+//   fraud   P0.00m    unchanged
+// Reconciliation: +181.58 (revTot) -9.08 (grt) -35.61 (cof) -36.39 (ncl) -0.00 (fraud)
+// -38.36 (opex) = +62.15m swing, i.e. -513.53 + 62.15 = -451.39, matching r.cum[35] exactly
+// (both bases have pretax < 0 throughout, so ni == pretax and cum == cumOp — no CIT term
+// to reconcile).
+//
+// WHY revInt jumps +P170.99m: the segmented placeholder parameters at DEFAULTS imply a
+// STICKIER revolving book than 3b's flat 42%/28%. paySegMix0 [0.45,0.30,0.25] blended with
+// CARRY_BY_SEG=[0,1,1] starts the carry share at 0.55 (vs 3b's constant 0.42) and payMigrate
+// drifts it toward the stationary mix's 0.5833 (w[1]+w[2] = 0.3333+0.25) over the horizon —
+// see r.revolveRateEff below, always above 0.42. At the same time payRateEff (weighted
+// payRateBySeg [1.00,0.35,0.05] against that same mix) sits around 0.21-0.26, BELOW 3b's
+// flat 0.28. More carried, repaid slower: revBal compounds to a materially bigger stock,
+// which earns more interest (revInt) but also costs more to fund (cof) and charges off more
+// (ncl) and collect on (opex/collC). The interest-revenue effect dominates the three cost
+// effects, so the net swing is a SMALLER loss, not a bigger one. This is a real, expected
+// consequence of the (explicitly PLACEHOLDER) segment parameters chosen for Milestone 3c,
+// not evidence of a bug — assert the number honestly rather than patch it to a preferred
+// figure.
 approx(r.beCash===null?1:0,1,0,'no cash breakeven inside 36 months (beCash='+r.beCash+')');
 approx(r.beStat===null?1:0,1,0,'no statutory breakeven inside 36 months (beStat='+r.beStat+')');
 approx(r.beOp===null?1:0,1,0,'no operating breakeven inside 36 months (beOp='+r.beOp+')');
-approx(r.cum[last]/1e6,-513.53,0.001,'cumulative NI M36 ~ -P514m (balance-driven credit cost narrows 3a\'s interest-income gain)');
+approx(r.beCashSust===null?1:0,1,0,'no sustained cash breakeven inside 36 months (beCashSust='+r.beCashSust+')');
+approx(r.beStatSust===null?1:0,1,0,'no sustained statutory breakeven inside 36 months (beStatSust='+r.beStatSust+')');
+approx(r.beOpSust===null?1:0,1,0,'no sustained operating breakeven inside 36 months (beOpSust='+r.beOpSust+')');
+approx(r.cum[last]/1e6,-451.39,0.001,'cumulative NI M36 ~ -P451m (Milestone 3c: segmented payment behaviour narrows 3b\'s loss)');
 
 console.log('\n=== TEST 9: TIMED SHOCK OFF BY DEFAULT ===');
 // CLAUDE.md non-negotiable: the timed shock lives only in the optional `shocks`
@@ -127,56 +146,111 @@ approx(worstInt,0,1e-12,'revInt[t] == revBal[t-1]*apr every month (revInt[0]=0 s
 console.log('   worst monthly rel error:',worstInt.toExponential(2));
 
 console.log('\n--- TEST 10b: TERM-LEVEL PIN ON revDq (what the roll-forward cannot check) ---');
-// The roll-forward above verifies assembly. These two assertions pin revDq and the
-// statement-sourced remainder to their INDEPENDENT engine definitions, so a mis-scaled
-// revDq — money that leaves revBal at a different rate from the rate at which it enters
-// dq[], i.e. the double-count — fails here even though the roll-forward still balances.
+// The roll-forward above verifies assembly. This section pins revDq to its INDEPENDENT
+// engine definition, so a mis-scaled revDq — money that leaves revBal at a different rate
+// from the rate at which it enters dq[], i.e. the double-count — fails here even though the
+// roll-forward still balances.
 //
-// Reconstructed from the PUBLISHED r.unitLoss array, not from r.lossP/r.billed. model.js
-// sets  out.unitLoss[i] = billed > 0 ? lossP / billed : 0,  which is the same expression,
-// same billed>0 guard, as the engine's internal lossRateT — the rate it actually applies to
-// the opening balance — with the timed-shock multiplier already folded into lossP. So
-// r.unitLoss IS lossRateT: this is an exact reconstruction, not an approximation. Deriving
-// the rate from r.lossP/r.billed instead would re-implement the guard rather than check it.
+// Milestone 3c review correction: dqInBal is allocated proportionally to each segment's
+// POST-REPAYMENT balance (segPre), not its opening balance (segBalIn) — allocating to
+// opening balance while clamping at segPre mixed two different bases and silently destroyed
+// segment 0's ("full") entire allocated share every month, since segPre[0]==0 exactly by
+// definition (a full payer's balance is gone by month-end). That was a real double-count:
+// money entered dq[] via the unaffected aggregate dqIn but was never removed from revBal.
+// With the segPre basis, revDq = SUM of per-segment min(segPre[s], max(0, dqInBal*share[s]))
+// terms, where share[s]=segPre[s]/sum(segPre) — and this now reduces EXACTLY to the pooled
+// 3b quantity min(revBalPre, max(0,dqInBal)), because sum(segPre)==revBalPre and a
+// per-segment clamp can only bind if the pooled clamp binds. Both the segment-level
+// reconstruction AND the restored pooled reconstruction are asserted below as independent
+// hard pins — having both is strictly better than either alone, since a bug that satisfies
+// one shape (e.g. a mis-scaled but still-pooled-consistent allocation) can still be caught
+// by the other.
 //
-// Engine (model.js, Milestone 3b block):
-//   lossPBal = opening * lossRateT;  dqInBal = lossPBal / dqDenom;
-//   revDq    = Math.min(revBalPre, Math.max(0, dqInBal));
-// `opening` is the PRIOR month's closing revBal (0 in month 1), the same convention prevBal
-// uses above. revBalPre is the engine's outstanding-minus-repaid, rebuilt here from published
-// terms as revBal[t-1] + revInt + revCarried - revRepaid — which does NOT involve revDq, so
-// the clamp is reconstructed independently of the quantity under test. The min/max nesting
-// and ordering below mirror the engine exactly. dqShiftMult is deliberately not modelled: it
-// is 1 + (sh.dqShift||0) and sh.dqShift exists only in the optional shocks argument, which
-// simulate(DEFAULTS) never passes (TEST 9 asserts that).
+// The reconstruction below rebuilds the segment state from PUBLISHED arrays only —
+// segAcctFull/Part/Min and segBalFull/Part/Min (previous month's CLOSING values, the
+// "opening" convention used throughout this file) migrated forward on DEFAULTS.payMigrate —
+// plus DEFAULTS.paySegMix0/payRateBySeg/apr/minPayRate/minPayFloor and the published
+// r.stmtResidual/r.unitLoss arrays. No engine internals are read.
 const dqDenom=(1-DEFAULTS.phiC-DEFAULTS.phiE)+DEFAULTS.phiE*DEFAULTS.dCu;
-let worstDqBal=0,worstDqBalT=0,clampBinds=0;
+const CARRY_BY_SEG=[0,1,1];
+const rowVecTimesMatrix=(v,M)=>{const out=[0,0,0];for(let j=0;j<3;j++){let s=0;for(let k=0;k<3;k++)s+=v[k]*M[k][j];out[j]=s;}return out;};
+let worstDqBal=0,worstDqBalT=0,worstPooled=0,worstPooledT=0,segClampBinds=0,poolClampBinds=0;
+let segAcctPrev=[0,0,0],segBalPrev=[0,0,0];
 for(let i=0;i<T;i++){
-  const prevBal=i?r.revBal[i-1]:0;
-  const revBalPre=prevBal+r.revInt[i]+r.revCarried[i]-r.revRepaid[i];
-  const dqInBal=prevBal*r.unitLoss[i]/dqDenom;
-  const expected=Math.min(revBalPre,Math.max(0,dqInBal));
-  if(Math.abs(expected-dqInBal)>1e-9*(Math.abs(dqInBal)||1)) clampBinds++;
-  const rel=Math.abs(r.revDq[i]-expected)/(Math.abs(expected)||1);
+  const opening=i?r.revBal[i-1]:0;
+  const segAcctIn=rowVecTimesMatrix(segAcctPrev,DEFAULTS.payMigrate);
+  const segBalIn=rowVecTimesMatrix(segBalPrev,DEFAULTS.payMigrate);
+  const segAcctTot=segAcctIn[0]+segAcctIn[1]+segAcctIn[2];
+  const w=segAcctTot>0?[segAcctIn[0]/segAcctTot,segAcctIn[1]/segAcctTot,segAcctIn[2]/segAcctTot]:DEFAULTS.paySegMix0.slice();
+  const stmtResidual=r.stmtResidual[i];
+  const dqInBal=opening*r.unitLoss[i]/dqDenom;
+  let segPre=[0,0,0],segDqExp=[0,0,0];
+  for(let s=0;s<3;s++){
+    const segInt=segBalIn[s]*DEFAULTS.apr;
+    const segCarr=stmtResidual*w[s]*CARRY_BY_SEG[s];
+    const segOut=segBalIn[s]+segInt+segCarr;
+    const minPayS=Math.min(segOut,Math.max(DEFAULTS.minPayRate*segOut,segAcctIn[s]*DEFAULTS.minPayFloor));
+    const segRepaid=Math.min(segOut,Math.max(minPayS,DEFAULTS.payRateBySeg[s]*segOut));
+    segPre[s]=segOut-segRepaid;
+  }
+  const segPreTot=segPre[0]+segPre[1]+segPre[2];
+  for(let s=0;s<3;s++){
+    const share=segPreTot>0?segPre[s]/segPreTot:0;
+    const linTerm=Math.max(0,dqInBal*share);
+    if(linTerm>segPre[s]+1e-6*(Math.abs(segPre[s])||1)) segClampBinds++;
+    segDqExp[s]=Math.min(segPre[s],linTerm);
+  }
+  const expectedRevDq=segDqExp[0]+segDqExp[1]+segDqExp[2];
+  const rel=Math.abs(r.revDq[i]-expectedRevDq)/(Math.abs(expectedRevDq)||1);
   if(rel>worstDqBal){worstDqBal=rel;worstDqBalT=i+1;}
-}
-approx(worstDqBal,0,1e-12,'revDq[t] == min(revBalPre, max(0, revBal[t-1]*unitLoss[t]/dqDenom)) every month');
-console.log('   worst monthly rel error:',worstDqBal.toExponential(2),'at M'+worstDqBalT,'| revBalPre clamp binds in',clampBinds,'of',T,'months');
 
-// Complement, bracketing dqIn from the other side: whatever dqIn books BEYOND revDq must be
-// exactly the statement-sourced inflow lossP/dqDenom. Under-booking revDq leaves the same
-// peso inside revBal while its delinquency already sits in dq[]; that surfaces here as a
-// statement-sourced remainder that is too large. Holds while the clamp above does not bind
-// (clampBinds == 0); if it ever binds, revDq is legitimately short of dqInBal and this
-// assertion moves with it — read the clamp counter above before diagnosing a failure here.
+  // Restored pooled reconstruction (3b's original TEST 10b shape), computed from the same
+  // reconstructed segment state summed back to a pool — an independent hard assertion, not
+  // a diagnostic, now that the allocation basis fix makes it hold exactly again.
+  const pooledLin=Math.max(0,dqInBal);
+  if(pooledLin>segPreTot+1e-6*(Math.abs(segPreTot)||1)) poolClampBinds++;
+  const pooledRecon=Math.min(segPreTot,pooledLin);
+  const poolRel=Math.abs(r.revDq[i]-pooledRecon)/(Math.abs(pooledRecon)||1);
+  if(poolRel>worstPooled){worstPooled=poolRel;worstPooledT=i+1;}
+
+  segAcctPrev=[r.segAcctFull[i],r.segAcctPart[i],r.segAcctMin[i]];
+  segBalPrev=[r.segBalFull[i],r.segBalPart[i],r.segBalMin[i]];
+}
+approx(worstDqBal,0,1e-12,'revDq[t] == sum_s min(segPre[s], max(0, dqInBal*share[s])) every month (segment-level reconstruction)');
+console.log('   worst monthly rel error:',worstDqBal.toExponential(2),'at M'+worstDqBalT,'| per-segment clamp binds in',segClampBinds,'of',T*3,'segment-months');
+approx(worstPooled,0,1e-12,'revDq[t] == min(revBalPre, max(0, revBal[t-1]*unitLoss[t]/dqDenom)) every month (restored pooled reconstruction)');
+console.log('   worst monthly rel error:',worstPooled.toExponential(2),'at M'+worstPooledT,'| pooled clamp binds in',poolClampBinds,'of',T,'months');
+
+// Statement-sourced pin using the newly-published stmtResidual array. dqInStmt itself is
+// UNCHANGED by Milestone 3c (still lossP/dqDenom, segmentation only touches the
+// balance-sourced leg) but is not published directly, so it is reconstructed from published
+// stmt/stmtResidual instead: stmtResidual = (stmt - dqInStmt) * (1 - plannedEmi) [since
+// planned = (stmt-dqInStmt)*plannedEmi], so dqInStmt = stmt - stmtResidual/(1-plannedEmi) —
+// independent of revDq/dqIn entirely, a genuine, non-tautological check on the
+// statement-sourced side. Kept ALONGSIDE (not instead of) the classic 3b complement below,
+// since both now hold.
 let worstDqStmt=0,worstDqStmtT=0;
+for(let i=0;i<T;i++){
+  const dqInStmtRecon=r.stmt[i]-r.stmtResidual[i]/(1-DEFAULTS.plannedEmi);
+  const expected=r.lossP[i]/dqDenom;
+  const rel=Math.abs(dqInStmtRecon-expected)/(Math.abs(expected)||1);
+  if(rel>worstDqStmt){worstDqStmt=rel;worstDqStmtT=i+1;}
+}
+approx(worstDqStmt,0,1e-12,'dqInStmt (reconstructed from stmt - stmtResidual/(1-plannedEmi)) == lossP[t]/dqDenom every month');
+console.log('   worst monthly rel error:',worstDqStmt.toExponential(2),'at M'+worstDqStmtT);
+
+// Classic 3b complement, restored: whatever dqIn books BEYOND revDq must be exactly the
+// statement-sourced inflow lossP/dqDenom. This assumed revDq == dqInBal exactly (no clamp
+// anywhere) — which is exactly what the segPre allocation-basis fix restores at DEFAULTS
+// (segClampBinds == poolClampBinds == 0 above), so this now holds again.
+let worstDqComplement=0,worstDqComplementT=0;
 for(let i=0;i<T;i++){
   const expected=r.lossP[i]/dqDenom;
   const rel=Math.abs((r.dqIn[i]-r.revDq[i])-expected)/(Math.abs(expected)||1);
-  if(rel>worstDqStmt){worstDqStmt=rel;worstDqStmtT=i+1;}
+  if(rel>worstDqComplement){worstDqComplement=rel;worstDqComplementT=i+1;}
 }
-approx(worstDqStmt,0,1e-12,'dqIn[t] - revDq[t] == lossP[t]/dqDenom (statement-sourced inflow) every month');
-console.log('   worst monthly rel error:',worstDqStmt.toExponential(2),'at M'+worstDqStmtT);
+approx(worstDqComplement,0,1e-12,'dqIn[t] - revDq[t] == lossP[t]/dqDenom (statement-sourced inflow) every month (classic 3b complement, restored)');
+console.log('   worst monthly rel error:',worstDqComplement.toExponential(2),'at M'+worstDqComplementT);
 
 let negBal=false; for(let i=0;i<T;i++) if(r.revBal[i]<-1e-6) negBal=true;
 approx(negBal?0:1,1,0,'revBal >= 0 every month');
@@ -187,70 +261,136 @@ for(let i=0;i<T;i++){
 }
 approx(overRepaid?0:1,1,0,'revRepaid never exceeds outstanding every month');
 
-// Minimum payment must be genuinely respected: repaid >= min(outstanding, max(minPayRate*outstanding, revolverAccts*minPayFloor)).
-// revolverAccts (Milestone 3b, item 5) is now the OPENING (prior month's closing) goodAcct *
-// revolveRate, not actives * revolveRate — actives is only the transacting share and
-// undercounts accounts that carry a balance without transacting this month. r.goodAcct[i]
-// is the CLOSING value for month i (=t), so the opening value for month t is r.goodAcct[i-1]
-// (0 for month 1), the same convention used for prevBal above.
-let minPayViol=false;
+// Minimum payment must be genuinely respected PER SEGMENT (Milestone 3c): the floor is
+// applied where the per-account count actually lives, not on a pooled max() (which is not
+// the sum of per-account max(), Jensen). Rewritten from the published segAcctFull/Part/Min
+// arrays — the opening count for month i is segAcct*[i-1] (0 for month 1), the same
+// convention prevBal/goodAcctOpen use throughout this file. The per-segment outstanding is
+// reconstructed the same way TEST 10b above does (segAcctIn/segBalIn migrated on
+// DEFAULTS.payMigrate, segOut from segBalIn/apr/stmtResidual/w) — genuinely reconstructible
+// from published arrays alone, so no additional engine-internal state is needed.
+//
+// aggMinPayFloorBinds / aggMinPayFloorChanges: how many of the 108 segment-months the FLOOR
+// TERM exceeds the RATE term (segAcctIn[s]*minPayFloor > minPayRate*segOut[s]), and of those,
+// how many actually CHANGE the segment's repayment (minPayS > payRateBySeg[s]*segOut[s]) —
+// i.e. the floor is not merely "arithmetically larger" but genuinely binds. Per-segment
+// repaid is not itself published, so the assertion below checks the achievable aggregate
+// form: sum_s minPayS <= revRepaid[t], which must hold because each segRepaid[s] >= minPayS
+// individually and revRepaid = sum_s segRepaid[s].
+let minPayViol=false,aggMinPayFloorBinds=0,aggMinPayFloorChanges=0;
+const floorBindsBySeg=[0,0,0],floorChangesBySeg=[0,0,0];
+let segAcctPrev2=[0,0,0],segBalPrev2=[0,0,0];
 for(let i=0;i<T;i++){
-  const prevBal=i?r.revBal[i-1]:0;
-  const outstanding=prevBal+r.revInt[i]+r.revCarried[i];
-  const goodAcctOpen=i?r.goodAcct[i-1]:0;
-  const revolverAccts=goodAcctOpen*DEFAULTS.revolveRate;
-  const minPay=Math.min(outstanding,Math.max(DEFAULTS.minPayRate*outstanding,revolverAccts*DEFAULTS.minPayFloor));
-  if(r.revRepaid[i]<minPay-1e-6) minPayViol=true;
+  const segAcctIn=rowVecTimesMatrix(segAcctPrev2,DEFAULTS.payMigrate);
+  const segBalIn=rowVecTimesMatrix(segBalPrev2,DEFAULTS.payMigrate);
+  const segAcctTot=segAcctIn[0]+segAcctIn[1]+segAcctIn[2];
+  const w=segAcctTot>0?[segAcctIn[0]/segAcctTot,segAcctIn[1]/segAcctTot,segAcctIn[2]/segAcctTot]:DEFAULTS.paySegMix0.slice();
+  const stmtResidual=r.stmtResidual[i];
+  let minPaySum=0;
+  for(let s=0;s<3;s++){
+    const segInt=segBalIn[s]*DEFAULTS.apr;
+    const segCarr=stmtResidual*w[s]*CARRY_BY_SEG[s];
+    const segOut=segBalIn[s]+segInt+segCarr;
+    const floorTerm=segAcctIn[s]*DEFAULTS.minPayFloor;
+    const rateTerm=DEFAULTS.minPayRate*segOut;
+    const minPayS=Math.min(segOut,Math.max(rateTerm,floorTerm));
+    const behavioral=DEFAULTS.payRateBySeg[s]*segOut;
+    if(floorTerm>rateTerm){aggMinPayFloorBinds++;floorBindsBySeg[s]++;}
+    if(minPayS>behavioral+1e-6*(Math.abs(behavioral)||1)){aggMinPayFloorChanges++;floorChangesBySeg[s]++;}
+    minPaySum+=minPayS;
+  }
+  if(r.revRepaid[i]<minPaySum-1e-6) minPayViol=true;
+  segAcctPrev2=[r.segAcctFull[i],r.segAcctPart[i],r.segAcctMin[i]];
+  segBalPrev2=[r.segBalFull[i],r.segBalPart[i],r.segBalMin[i]];
 }
-approx(minPayViol?0:1,1,0,'minimum payment respected every month (revRepaid >= minPay)');
+approx(minPayViol?0:1,1,0,'minimum payment respected every month (revRepaid >= sum_s minPay_s, reconstructed per segment)');
+console.log('   minPayFloor: floor term > rate term in',aggMinPayFloorBinds,'of',T*3,'segment-months (by segment: full='+floorBindsBySeg[0]+' partial='+floorBindsBySeg[1]+' minimum='+floorBindsBySeg[2]+')');
+console.log('   minPayFloor GENUINELY CHANGES repayment (minPay_s > behavioral payRateBySeg[s]*segOut[s]) in',aggMinPayFloorChanges,'of',T*3,'segment-months (by segment: full='+floorChangesBySeg[0]+' partial='+floorChangesBySeg[1]+' minimum='+floorChangesBySeg[2]+')');
 
 approx(DEFAULTS.apr<=DEFAULTS.aprCap?1:0,1,0,'apr <= aprCap (BSP Circular 1165 ceiling: 3%/month, 36%/year)');
 
-console.log('\n=== TEST 11: CREDIT COST RESPONDS TO THE REVOLVING BOOK (Milestone 3b) ===');
-// Regression gate for the 3b fix. BEFORE a71c869, P&L credit cost was founded on billed
-// statement volume ALONE, so cumulative NCL was frozen bit-identical at ~P147.38m for EVERY
-// value of payRate and revolveRate — the revolving book was carried at zero credit cost.
-// These three assertions fail on that pre-fix engine and pass on the current one.
-//
-// NOTE ON payRate SEMANTICS (do not "fix" this by adding low points): payRate:0 does NOT mean
-// "nobody repays". model.js floors repayment at the BSP regulatory minimum —
-//   repaid = max(minPay, payRate*outstanding), minPay >= minPayRate*outstanding, minPayRate=0.05
-// so every payRate <= 0.05 collapses onto the SAME minimum-payer book and yields an IDENTICAL
-// NCL (verified: payRate 0 and payRate 0.05 both give P325.146m). Strict monotonicity therefore
-// only holds for points above the floor, plus payRate:0 standing in for the floor itself. Every
-// grid point below is either 0 or > 0.05 for exactly this reason. This section deliberately
-// asserts NOTHING about payRate:0 profitability — a minimum-payer book being more profitable at
-// the 36% APR ceiling is correct card economics, not a defect.
+console.log('\n=== TEST 11: CREDIT COST RESPONDS TO PAYMENT BEHAVIOUR (Milestone 3b, restated in SEGMENT terms for 3c) ===');
+// Regression gate for the 3b fix, restated for Milestone 3c's segmented model. BEFORE
+// a71c869, P&L credit cost was founded on billed statement volume ALONE, so cumulative NCL
+// was frozen regardless of payment behaviour — the revolving book was carried at zero credit
+// cost. Milestone 3c retired the pooled revolveRate/payRate scalars these assertions used to
+// vary; Part A now varies payRateBySeg, Part B now varies paySegMix0.
 const sumOf=a=>a.reduce((x,y)=>x+y,0);
 const nclAt=o=>sumOf(simulate(Object.assign({},DEFAULTS,o)).ncl);
 
-// --- A. cumulative NCL strictly decreasing in payRate, across ALL adjacent pairs ---
-// Seven points spanning the range, not just the endpoints: a bug that is monotone at the ends
-// but wrong in the middle must fail here.
+// --- A. cumulative NCL strictly decreasing in payRateBySeg=[1.00,p,p], across ALL adjacent pairs ---
+// NOTE ON SEMANTICS (do not "fix" this by adding low points): p:0 does NOT mean "nobody
+// repays" for segments 1/2. model.js floors each segment's repayment at the BSP regulatory
+// minimum: segRepaid[s] = max(minPayS, payRateBySeg[s]*segOut[s]), minPayS >= minPayRate*
+// segOut[s], minPayRate=0.05 — so every p <= 0.05 collapses segments 1 and 2 onto the SAME
+// minimum-payer book and yields an IDENTICAL cum NCL (verified: p=0 and p=0.05 both give
+// P311.956m — floor changes repayment in ALL 72 of 72 segment-months at p<=0.05). Grid starts
+// just above that floor at p=0.07, matching 3b's exact convention (payRate<=0.05 collapsed
+// there too). Even at p=0.07 the floor still changes repayment in 22 of 72 segment-months
+// (segments 1/2 only — segment 0 always fully repays, see TEST 10 comments) but NOT all of
+// them, so the book is genuinely distinct from the p<=0.05 collapse — floor-binding
+// diagnostics are printed per grid point below so a reader can see exactly how much of each
+// point's behaviour is floor-driven vs behavioral. Segment 0 ("full") is left at 1.00
+// throughout — its outstanding is structurally 0 (see TEST 10 comments), so its rate is
+// irrelevant. Seven points spanning the range, not just the endpoints: a bug that is monotone
+// at the ends but wrong in the middle must fail here. This section deliberately asserts
+// NOTHING about p:0 profitability — a minimum-payer book being more profitable at the 36% APR
+// ceiling is correct card economics, not a defect.
+function rvm3(v,M){const out=[0,0,0];for(let j=0;j<3;j++){let s=0;for(let i=0;i<3;i++)s+=v[i]*M[i][j];out[j]=s;}return out;}
+function floorDiag(p){
+  const P=Object.assign({},DEFAULTS,{payRateBySeg:[1.00,p,p]});
+  const rr=simulate(P);
+  let segAcctPrev=[0,0,0],segBalPrev=[0,0,0],changes=0,total=0;
+  for(let i=0;i<T;i++){
+    const segAcctIn=rvm3(segAcctPrev,P.payMigrate);
+    const segBalIn=rvm3(segBalPrev,P.payMigrate);
+    const segAcctTot=segAcctIn[0]+segAcctIn[1]+segAcctIn[2];
+    const w=segAcctTot>0?[segAcctIn[0]/segAcctTot,segAcctIn[1]/segAcctTot,segAcctIn[2]/segAcctTot]:P.paySegMix0.slice();
+    const stmtResidual=rr.stmtResidual[i];
+    for(let s=1;s<3;s++){
+      const segInt=segBalIn[s]*P.apr, segCarr=stmtResidual*w[s]*1;
+      const segOut=segBalIn[s]+segInt+segCarr;
+      const minPayS=Math.min(segOut,Math.max(P.minPayRate*segOut,segAcctIn[s]*P.minPayFloor));
+      const behavioral=p*segOut;
+      total++;
+      if(minPayS>behavioral+1e-6*(Math.abs(behavioral)||1)) changes++;
+    }
+    segAcctPrev=[rr.segAcctFull[i],rr.segAcctPart[i],rr.segAcctMin[i]];
+    segBalPrev=[rr.segBalFull[i],rr.segBalPart[i],rr.segBalMin[i]];
+  }
+  return {ncl:sumOf(rr.ncl),changes,total};
+}
 const payPts=[0,0.07,0.14,0.28,0.50,0.70,0.90];
-const nclByPay=payPts.map(p=>nclAt({payRate:p}));
-console.log('   cum NCL (P m) by payRate:',payPts.map((p,i)=>p+'->'+(nclByPay[i]/1e6).toFixed(2)).join('  '));
+const payDiag=payPts.map(p=>floorDiag(p));
+const nclByPay=payDiag.map(d=>d.ncl);
+console.log('   cum NCL (P m) by payRateBySeg[1,2]=p:',payPts.map((p,i)=>p+'->'+(nclByPay[i]/1e6).toFixed(2)).join('  '));
+console.log('   minPayFloor changes repayment (segments 1&2, out of 72 segment-months) by p:',payPts.map((p,i)=>p+'->'+payDiag[i].changes).join('  '));
 let monoPay=true,badPair='none';
 for(let i=1;i<payPts.length;i++){
-  if(!(nclByPay[i]<nclByPay[i-1])){monoPay=false;badPair='payRate '+payPts[i-1]+'->'+payPts[i];break;}
+  if(!(nclByPay[i]<nclByPay[i-1])){monoPay=false;badPair='p '+payPts[i-1]+'->'+payPts[i];break;}
 }
-approx(monoPay?1:0,1,0,'cum NCL strictly decreasing across all '+(payPts.length-1)+' adjacent payRate pairs (first violation: '+badPair+')');
-// Material margin, not rounding noise: actual ratio is ~2.16x, gate set conservatively at 1.5x.
+approx(monoPay?1:0,1,0,'cum NCL strictly decreasing across all '+(payPts.length-1)+' adjacent payRateBySeg[1,2] pairs (first violation: '+badPair+')');
+// Material margin, not rounding noise: actual ratio is ~2.05x, gate set conservatively at 1.5x
+// (matching 3b's gate, which used the same threshold for the pooled payRate).
 const payRatio=nclByPay[0]/nclByPay[nclByPay.length-1];
-console.log('   NCL ratio payRate 0 / payRate 0.90:',payRatio.toFixed(3)+'x (gate: >= 1.5x)');
-approx(payRatio>=1.5?1:0,1,0,'cum NCL at payRate 0 exceeds payRate 0.90 by >= 1.5x (actual '+payRatio.toFixed(3)+'x)');
+console.log('   NCL ratio p=0 / p=0.90:',payRatio.toFixed(3)+'x (gate: >= 1.5x)');
+approx(payRatio>=1.5?1:0,1,0,'cum NCL at p=0 exceeds p=0.90 by >= 1.5x (actual '+payRatio.toFixed(3)+'x)');
 
-// --- B. higher revolveRate raises BOTH interest income AND credit cost ---
-// Interest alone rising was the PRE-FIX behaviour (3a added revInt but charged the balance
-// nothing). The load-bearing half of this assertion is that ncl moves too.
-const rLo=simulate(Object.assign({},DEFAULTS,{revolveRate:0.20}));
-const rHi=simulate(Object.assign({},DEFAULTS,{revolveRate:0.60}));
+// --- B. higher-carry paySegMix0 raises BOTH interest income AND credit cost ---
+// Interest alone rising was the PRE-FIX (3a) behaviour. The load-bearing half of this
+// assertion is that ncl moves too. Both runs use payMigrate = IDENTITY so the entry mix is
+// not pulled toward the stationary distribution — the only thing that differs between the
+// two runs is paySegMix0 itself. lo: [0.80,0.10,0.10], blended carry (w[1]+w[2]) = 0.20.
+// hi: [0.40,0.30,0.30], blended carry = 0.60.
+const IDENTITY3=[[1,0,0],[0,1,0],[0,0,1]];
+const rLo=simulate(Object.assign({},DEFAULTS,{paySegMix0:[0.80,0.10,0.10],payMigrate:IDENTITY3}));
+const rHi=simulate(Object.assign({},DEFAULTS,{paySegMix0:[0.40,0.30,0.30],payMigrate:IDENTITY3}));
 const intLo=sumOf(rLo.revInt),intHi=sumOf(rHi.revInt);
 const nclLo=sumOf(rLo.ncl),nclHi=sumOf(rHi.ncl);
-console.log('   revolveRate 0.20 -> revInt P'+(intLo/1e6).toFixed(2)+'m, ncl P'+(nclLo/1e6).toFixed(2)+'m');
-console.log('   revolveRate 0.60 -> revInt P'+(intHi/1e6).toFixed(2)+'m, ncl P'+(nclHi/1e6).toFixed(2)+'m');
-approx(intHi>intLo?1:0,1,0,'cum interest income strictly higher at revolveRate 0.60 than 0.20');
-approx(nclHi>nclLo?1:0,1,0,'cum credit cost strictly higher at revolveRate 0.60 than 0.20 (pre-fix this was FLAT)');
+console.log('   paySegMix0 [0.80,0.10,0.10] (carry 0.20) -> revInt P'+(intLo/1e6).toFixed(2)+'m, ncl P'+(nclLo/1e6).toFixed(2)+'m');
+console.log('   paySegMix0 [0.40,0.30,0.30] (carry 0.60) -> revInt P'+(intHi/1e6).toFixed(2)+'m, ncl P'+(nclHi/1e6).toFixed(2)+'m');
+approx(intHi>intLo?1:0,1,0,'cum interest income strictly higher at the 0.60-carry mix than the 0.20-carry mix');
+approx(nclHi>nclLo?1:0,1,0,'cum credit cost strictly higher at the 0.60-carry mix than the 0.20-carry mix (pre-fix this was FLAT)');
 
 // --- C. ECL stack components sum to the reported total, including the new eclRev term ---
 // The six dq[] buckets are NOT published individually (only dqTot is), so they are reconstructed
@@ -276,6 +416,90 @@ for(let t=1;t<=T;t++){
 }
 approx(worstEcl,0,1e-9,'ecl == sum(dq[k]*eclDQ[k]) + emiOut*eclEmi + floatA*eclFloat + revBal*eclRev, all 36 months');
 console.log('   worst monthly rel error:',worstEcl.toExponential(2),'at M'+worstEclT);
+
+console.log('\n=== TEST 12: PAYMENT-BEHAVIOUR SEGMENTS (Milestone 3c) ===');
+// Be honest about which of these are tautological. sum(segBal) == revBal and
+// sum(segAcct) == goodAcct are STRUCTURALLY tautological: the engine computes revBal BY
+// summing segBal (and goodAcct is not literally summed from segAcct, but the account state
+// machine drives both from the same shared flows in the same proportions, so the sum is a
+// mechanical consequence, not a re-derivation of a different formula). These two are
+// GUARDS against a future refactor that re-derives revBal/goodAcct separately from
+// segBal/segAcct and lets them drift — they would fail loudly if that ever happened, but
+// they do NOT independently verify the segment arithmetic itself. The genuine, non-
+// tautological coverage of the segment arithmetic is TEST 10's roll-forward, TEST 10b's
+// term-level segment reconstruction, and tests/reduction.js's degenerate-reduction gate —
+// those three actually exercise the per-segment formulas against independent references.
+// Do not read the two structural guards below as more than what they are.
+let worstSegBal=0,worstSegBalT=0;
+for(let i=0;i<T;i++){
+  const s=r.segBalFull[i]+r.segBalPart[i]+r.segBalMin[i];
+  const rel=Math.abs(s-r.revBal[i])/(Math.abs(r.revBal[i])||1);
+  if(rel>worstSegBal){worstSegBal=rel;worstSegBalT=i+1;}
+}
+approx(worstSegBal,0,1e-12,'[structural guard, tautological] sum(segBalFull+segBalPart+segBalMin) == revBal every month');
+console.log('   worst monthly rel error:',worstSegBal.toExponential(2),'at M'+worstSegBalT);
+
+let worstSegAcct=0,worstSegAcctT=0;
+for(let i=0;i<T;i++){
+  const s=r.segAcctFull[i]+r.segAcctPart[i]+r.segAcctMin[i];
+  const rel=Math.abs(s-r.goodAcct[i])/(Math.abs(r.goodAcct[i])||1);
+  if(rel>worstSegAcct){worstSegAcct=rel;worstSegAcctT=i+1;}
+}
+approx(worstSegAcct,0,1e-12,'[structural guard, tautological] sum(segAcctFull+segAcctPart+segAcctMin) == goodAcct every month');
+console.log('   worst monthly rel error:',worstSegAcct.toExponential(2),'at M'+worstSegAcctT);
+
+let migRowSum=0;
+for(const row of DEFAULTS.payMigrate){migRowSum=Math.max(migRowSum,Math.abs(row[0]+row[1]+row[2]-1));}
+approx(migRowSum,0,1e-15,'each row of DEFAULTS.payMigrate sums to 1.0');
+const mixSum=DEFAULTS.paySegMix0[0]+DEFAULTS.paySegMix0[1]+DEFAULTS.paySegMix0[2];
+approx(Math.abs(mixSum-1),0,1e-15,'DEFAULTS.paySegMix0 sums to 1.0');
+
+// payRateEff[t] == revRepaid[t] / (revBal[t-1] + revInt[t] + revCarried[t]), rebuilt from
+// PUBLISHED arrays (0 when the denominator is 0). Non-tautological in the sense that it
+// checks the PUBLISHED payRateEff array against the PUBLISHED revRepaid/revBal/revInt/
+// revCarried arrays independently — a mis-scaled payRateEff (e.g. reading the wrong
+// denominator) fails here even though it never touches the internal per-segment state.
+let worstPayEff=0,worstPayEffT=0;
+for(let i=0;i<T;i++){
+  const prevBal=i?r.revBal[i-1]:0;
+  const denom=prevBal+r.revInt[i]+r.revCarried[i];
+  const expected=denom>0?r.revRepaid[i]/denom:0;
+  const rel=Math.abs(r.payRateEff[i]-expected)/(Math.abs(expected)||1);
+  if(rel>worstPayEff){worstPayEff=rel;worstPayEffT=i+1;}
+}
+approx(worstPayEff,0,1e-12,'payRateEff[t] == revRepaid[t] / (revBal[t-1]+revInt[t]+revCarried[t]) every month');
+console.log('   worst monthly rel error:',worstPayEff.toExponential(2),'at M'+worstPayEffT);
+
+let worstCarrEff=0,worstCarrEffT=0;
+for(let i=0;i<T;i++){
+  const expected=r.revolveRateEff[i]*r.stmtResidual[i];
+  const rel=Math.abs(r.revCarried[i]-expected)/(Math.abs(expected)||1);
+  if(rel>worstCarrEff){worstCarrEff=rel;worstCarrEffT=i+1;}
+}
+approx(worstCarrEff,0,1e-12,'revCarried[t] == revolveRateEff[t] * stmtResidual[t] every month');
+console.log('   worst monthly rel error:',worstCarrEff.toExponential(2),'at M'+worstCarrEffT);
+
+// floatA[t] == (stmtResidual[t] - revCarried[t]) * (graceDays/30) * floatm — pins the
+// transactor leg to the published residual independently of revolveRateEff/w[] internals.
+let worstFloat=0,worstFloatT=0;
+for(let i=0;i<T;i++){
+  const expected=(r.stmtResidual[i]-r.revCarried[i])*(DEFAULTS.graceDays/30)*DEFAULTS.floatm;
+  const rel=Math.abs(r.floatA[i]-expected)/(Math.abs(expected)||1);
+  if(rel>worstFloat){worstFloat=rel;worstFloatT=i+1;}
+}
+approx(worstFloat,0,1e-12,'floatA[t] == (stmtResidual[t] - revCarried[t]) * (graceDays/30) * floatm every month');
+console.log('   worst monthly rel error:',worstFloat.toExponential(2),'at M'+worstFloatT);
+
+// paySegStationary is a valid distribution and satisfies pi == pi x payMigrate.
+const pss=r.paySegStationary;
+const pssSum=pss[0]+pss[1]+pss[2];
+approx(Math.abs(pssSum-1),0,1e-9,'paySegStationary sums to 1.0 (actual '+pssSum.toFixed(9)+')');
+approx(pss.every(x=>x>=0)?1:0,1,0,'paySegStationary has no negative entries ('+pss.map(x=>x.toFixed(6)).join(',')+')');
+const pssNext=rowVecTimesMatrix(pss,DEFAULTS.payMigrate);
+let worstPss=0;
+for(let s=0;s<3;s++) worstPss=Math.max(worstPss,Math.abs(pssNext[s]-pss[s])/(Math.abs(pss[s])||1));
+approx(worstPss,0,1e-9,'paySegStationary == paySegStationary x payMigrate (fixed point, actual worst rel '+worstPss.toExponential(2)+')');
+console.log('   paySegStationary:',pss.map(x=>x.toFixed(7)).join(', '),'(analytical: 0.4166667, 0.3333333, 0.2500000)');
 
 console.log('\n'+(fails===0?'ALL CHECKS PASSED':fails+' CHECK(S) FAILED'));
 process.exit(fails?1:0);
