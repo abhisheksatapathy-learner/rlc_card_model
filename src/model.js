@@ -65,6 +65,12 @@ const DEFAULTS = {
 // the statement they carry.
 const CARRY_BY_SEG = [0, 1, 1];
 
+// Segments that can carry BALANCE-SOURCED credit risk. A full payer extinguishes its
+// balance every month, so there is no balance left to roll into delinquency — its risk
+// lives in dqInStmt (missing the statement outright, a separate path) and in payMigrate
+// (ceasing to be a full payer). Charging it here too would double-count.
+const BAL_RISK_BY_SEG = [0, 1, 1];
+
 // out[j] = sum_i v[i]*M[i][j] — row vector times row-stochastic matrix.
 function rowVecTimesMatrix(v, M) {
   const out = [0, 0, 0];
@@ -245,6 +251,61 @@ function simulate(P, shocks) {
     const actShare = openSurv > 0 ? actives / openSurv : 0;   // account-weighted transacting share
     const stmt = billed;
 
+    // ---- Segmented payment behaviour (Milestone 3c): migrate the opening state ------------
+    // Hoisted here — the ONE structural change from 3b's statement order (F3, Milestone 3c
+    // 3rd review pass). The balance-sourced delinquency draw below is derived from segBalIn,
+    // the OPENING, post-migration segment balance, which depends only on last month's
+    // segAcct/segBal and this month's payMigrate — nothing else in the loop. segAcct/segBal
+    // still hold month t-1's CLOSING values here — the account state machine (further down
+    // this loop) hasn't touched them yet. Rows of payMigrate are stochastic, so
+    // sum(segBalIn) == last month's revBal exactly.
+    const segAcctIn = rowVecTimesMatrix(segAcct, P.payMigrate);
+    const segBalIn = rowVecTimesMatrix(segBal, P.payMigrate);
+    // Segment weights — account shares of the opening, post-migration performing book. Falls
+    // back to paySegMix0 when the book is empty (month 1), which is what makes month 1 reduce
+    // exactly to 3b's constant revolveRate.
+    const segAcctTot = segAcctIn[0] + segAcctIn[1] + segAcctIn[2];
+    const w = segAcctTot > 0
+      ? [segAcctIn[0] / segAcctTot, segAcctIn[1] / segAcctTot, segAcctIn[2] / segAcctTot]
+      : [P.paySegMix0[0], P.paySegMix0[1], P.paySegMix0[2]];
+
+    // dqDenom / dqInStmt depend only on billed/lossP — never on the revolving balance.
+    const dqDenom = (1 - P.phiC - P.phiE) + P.phiE * P.dCu;
+    let dqInStmt = lossP / dqDenom;
+
+    // ---- Balance-sourced delinquency (Milestone 3c, F3 — the ruled design) ----------------
+    // A full payer ("full", segment 0) extinguishes its balance every month, so it has no
+    // balance left to roll into delinquency. Its credit risk lives in two OTHER places,
+    // unaffected by this block: dqInStmt (it misses the statement outright — a separate path,
+    // above) and payMigrate (it stops being a full payer next month). Charging it a
+    // balance-sourced draw here too would double-count. BAL_RISK_BY_SEG (module scope, next
+    // to CARRY_BY_SEG) excludes it BY CONSTRUCTION — not via a clamp that happens to floor it
+    // at zero.
+    //
+    // Basis is OPENING balance (segBalIn, this month's post-migration balance, before this
+    // month's repayment) — 3b's deliberate timing convention (one-month seasoning lag),
+    // KEPT here unchanged. A post-repayment (segPre) basis was tried in an earlier review pass
+    // and reverted: it silently changed 3b's timing semantics inside what was meant to be a
+    // pure segmentation refactor. Re-basing to post-repayment is a real, separate modelling
+    // question — deferred to Milestone 3d, not decided here.
+    //
+    // segDqRaw is written per segment, and dqInBal is written AGAIN as its own top-level
+    // expression — deliberately not sum(segDqRaw) — because audit.js TEST 12b pins the two
+    // SEPARATELY, not against each other: sum(segDq) is checked against the published
+    // revDq, and dqInBal is checked against the published dqIn via the complement
+    // dqIn - revDq == lossP/dqDenom. Do not "simplify" this into a single sum.
+    const segDqRaw = [0, 0, 0];
+    for (let s = 0; s < 3; s++) segDqRaw[s] = segBalIn[s] * lossRateT / dqDenom * BAL_RISK_BY_SEG[s];
+    let dqInBal = (segBalIn[1] + segBalIn[2]) * lossRateT / dqDenom;
+    let dqIn = dqInStmt + dqInBal;
+    // dqShiftMult (Monte Carlo only — 0 at DEFAULTS, see TEST 9) is applied to both legs and
+    // to each segment's raw draw, so revDq (== sum(segDq)) keeps matching dqInBal exactly even
+    // under a shock.
+    const dqShiftMult = 1 + (sh.dqShift || 0);
+    dqInStmt *= dqShiftMult; dqInBal *= dqShiftMult; dqIn *= dqShiftMult;
+    segDqRaw[0] *= dqShiftMult; segDqRaw[1] *= dqShiftMult; segDqRaw[2] *= dqShiftMult;
+    if (dqIn < 0) { dqIn = 0; dqInStmt = 0; dqInBal = 0; segDqRaw[0] = 0; segDqRaw[1] = 0; segDqRaw[2] = 0; }   // mirrors the old Math.max(0, ...) floor, extended per segment
+
     // Cure hazards, time-varying under the timed shock. Suppressing cures IS the mechanism by which
     // blocked customers exit permanently: fewer recover, the rest age through to charge-off.
     // Applied identically to the money buckets and the account buckets so the two stay in sync.
@@ -252,21 +313,39 @@ function simulate(P, shocks) {
     const hzEt = P.hzE * (TS ? TS.cureMult[t - 1] : 1);
 
     // co/cureF/cureE read the PRE-update dq[] (last month's closing buckets) and do not
-    // depend on this month's inflow at all — computed here, ahead of the revolving block,
-    // which (Milestone 3c, 2nd pass) now needs to run BEFORE dqIn can be assembled, since
-    // dqIn's balance-sourced leg is derived from the revolving block's segPre[], not the
-    // other way around (see below).
+    // depend on this month's inflow at all — 3b's position, restored (F3 needs no reorder here).
     const dqPrevTot = dq.reduce((a, b) => a + b, 0);
     const co = dq[5] * (1 - hzCt - hzEt);
     const cureF = dqPrevTot * hzCt, cureE = dqPrevTot * hzEt;
 
-    // dqDenom / dqInStmt / planned depend only on billed/lossP/stmt — never on the revolving
-    // balance — so they are hoisted here, ahead of the revolving block, which needs `planned`
-    // to form stmtResidual before segPre (and therefore dqInBal) can be computed.
-    const dqDenom = (1 - P.phiC - P.phiE) + P.phiE * P.dCu;
-    let dqInStmt = lossP / dqDenom;
-    // EMI — planned splits off the STATEMENT only, so it must use dqInStmt.
+    // ---- Delinquency aging ----------------------------------------------------------------
+    // No new P&L term is added here and nothing is double-counted: dqIn (statement- +
+    // balance-sourced) is the ONLY money entering dq[0]. It ages through the existing six
+    // buckets exactly as before and charges off via the existing co -> ncl = co - recov +
+    // emiDef path below.
+    const nd = [dqIn, 0, 0, 0, 0, 0];
+    for (let k = 5; k >= 1; k--) nd[k] = dq[k - 1] * (1 - hzCt - hzEt);
+    dq = nd;
+    // Late fees arrive in Milestone 4, penalty APR in Milestone 3. P.pen/P.retro no longer
+    // exist (referencing them would give NaN here) — penPool/penColl compute to a literal
+    // zero, but the output arrays are kept so the key set stays stable.
+    const penColl = 0;
+    penPool = 0;
+    coHist.push(co);
+    const recov = t > P.recLag ? coHist[t - 1 - P.recLag] * P.rec : 0;
+
+    // EMI — planned splits off the STATEMENT only, so it must use dqInStmt. Back in 3b's
+    // position (top of the EMI block, after the dq cascade) — F3 needs no reorder here.
     const planned = (stmt - dqInStmt) * P.plannedEmi;
+    const emiOrig = (planned + cureE) * (1 + P.convFee);
+    const dBlend = (planned + cureE) > 0 ? (P.dPl * planned + P.dCu * cureE) / (planned + cureE) : P.dPl;
+    emiOrigHist.push(emiOrig); dBlendHist.push(dBlend); emiOrigNetHist.push(emiOrig * (1 - dBlend));
+    let emiInt = 0, emiPrin = 0;
+    for (let k = 1; k <= 6; k++) if (t - k >= 1) { emiInt += emiOrigNetHist[t - 1 - k] * bInt[k - 1]; emiPrin += emiOrigNetHist[t - 1 - k] * bPrin[k - 1]; }
+    let emiDef = 0;
+    if (t - 2 >= 1) emiDef += P.t3 * emiOrigHist[t - 3] * dBlendHist[t - 3];
+    if (t - 3 >= 1) emiDef += (1 - P.t3) * emiOrigHist[t - 4] * dBlendHist[t - 4];
+    emiOut = Math.max(0, emiOut + emiOrig - emiPrin - emiDef);
 
     // ---- Revolving balance (Milestone 3c: segmented payment behaviour) -------------------
     // Payment behaviour used to be two scalars (revolveRate/payRate) on a POOLED balance.
@@ -277,21 +356,8 @@ function simulate(P, shocks) {
     // is NOT a fourth state — it stays the dq[] six-bucket cascade's job; accounts leave the
     // performing matrix into dq[0] via the existing inflowAcct path and re-enter on cure.
     //
-    // (a) Migrate the OPENING performing state (both accounts and balance, on the same
-    // matrix — rows are stochastic so both sums are preserved; average balance per account
-    // within a segment is assumed uniform, so segBal x M is the balance carried by the
-    // migrating accounts). segAcct/segBal still hold month t-1's CLOSING values here — the
-    // account state machine (further down this loop) hasn't touched them yet.
-    const segAcctIn = rowVecTimesMatrix(segAcct, P.payMigrate);
-    const segBalIn = rowVecTimesMatrix(segBal, P.payMigrate);
-    // (b) Segment weights — account shares of the opening, post-migration performing book.
-    // Falls back to paySegMix0 when the book is empty (month 1), which is what makes month 1
-    // reduce exactly to 3b's constant revolveRate.
-    const segAcctTot = segAcctIn[0] + segAcctIn[1] + segAcctIn[2];
-    const w = segAcctTot > 0
-      ? [segAcctIn[0] / segAcctTot, segAcctIn[1] / segAcctTot, segAcctIn[2] / segAcctTot]
-      : [P.paySegMix0[0], P.paySegMix0[1], P.paySegMix0[2]];
-    // (c) Per-segment revolving arithmetic. stmtResidual is the residual not going to
+    // segAcctIn/segBalIn/segAcctTot/w were hoisted above (see comment there); this block picks
+    // up from the per-segment arithmetic. stmtResidual is the residual not going to
     // delinquency or the EMI sub-book — computed once, reused here and for transactorAmt
     // below (Milestone 3c also publishes it as its own output array).
     const stmtResidual = stmt - dqInStmt - planned;
@@ -308,75 +374,17 @@ function simulate(P, shocks) {
       segRepaid[s] = Math.min(segOut[s], Math.max(minPayS, P.payRateBySeg[s] * segOut[s]));
       segPre[s] = segOut[s] - segRepaid[s];
     }
-
-    // ---- Balance-sourced delinquency, DERIVED per segment from its POST-REPAYMENT balance
-    // (Milestone 3c, 2nd review pass) -------------------------------------------------------
-    // Delinquent money is by definition money that was NOT repaid — a peso already paid
-    // cannot go delinquent. So each segment's at-risk base is its OWN segPre[s] (what remains
-    // after THIS month's repayment), not a pooled opening balance allocated back out by
-    // share. There is no allocation step and no clamp: segDq[s] is a direct, independent draw
-    // against segPre[s] at the same blended unit-loss rate (lossRateT) billed volume gets —
-    // one basis, one rate, applied per segment — and dqInBal is the SUM of those draws, not a
-    // pooled quantity divided back up afterward. The full-payer segment (segPre[0] == 0
-    // EXACTLY every month, by construction — segment 0 always repays in full) therefore
-    // contributes exactly 0 to dqInBal not because a clamp happens to floor it there, but
-    // because it genuinely has no post-repayment balance to draw from — the same reason a
-    // real full payer carries no BALANCE-basis delinquency risk: their risk lives in
-    // dqInStmt (missing the statement outright — a separate, already-existing path) and in
-    // payMigrate (ceasing to be a full payer next month), not here. Because segDq[s] is only
-    // ever derived from, never allocated from, segPre[s], the identity sum(segDq) == dqInBal
-    // holds IDENTICALLY every month — there is no clamp anywhere left to bind, and no
-    // "unreachable under extreme parameters" caveat is needed.
-    //
-    // (An earlier review pass allocated the POOLED dqInBal proportionally to segPre with a
-    // clamp; that was ALSO wrong, not just imprecise — it silently redistributed the full
-    // payer's "share" onto the other two segments instead of letting it drop out, so the
-    // AGGREGATE dqInBal still matched the old opening-balance pooled quantity exactly. The
-    // ruling here is that the aggregate itself must FALL when a full-payer segment exists,
-    // not merely be reshuffled among the other segments.)
-    const segDqRaw = [0, 0, 0];
-    for (let s = 0; s < 3; s++) segDqRaw[s] = Math.max(0, segPre[s] * lossRateT / dqDenom);
-    let dqInBal = segDqRaw[0] + segDqRaw[1] + segDqRaw[2];
-    let dqIn = dqInStmt + dqInBal;
-    // dqShiftMult (Monte Carlo only — 0 at DEFAULTS, see TEST 9) is applied to BOTH legs
-    // (dqInStmt and the now-derived dqInBal) exactly as before, and to each segment's draw
-    // proportionally, so revDq (== sum(segDq)) keeps matching dqInBal exactly even under a
-    // shock.
-    const dqShiftMult = 1 + (sh.dqShift || 0);
-    dqInStmt *= dqShiftMult; dqInBal *= dqShiftMult; dqIn *= dqShiftMult;
-    segDq[0] = segDqRaw[0] * dqShiftMult; segDq[1] = segDqRaw[1] * dqShiftMult; segDq[2] = segDqRaw[2] * dqShiftMult;
-    if (dqIn < 0) { dqIn = 0; dqInStmt = 0; dqInBal = 0; segDq[0] = 0; segDq[1] = 0; segDq[2] = 0; }   // mirrors the old Math.max(0, ...) floor, extended per segment
-
-    // ---- Delinquency aging ----------------------------------------------------------------
-    // No new P&L term is added here and nothing is double-counted: dqIn (statement- +
-    // balance-sourced, the latter now derived above) is the ONLY money entering dq[0]. It
-    // ages through the existing six buckets exactly as before and charges off via the
-    // existing co -> ncl = co - recov + emiDef path below.
-    const nd = [dqIn, 0, 0, 0, 0, 0];
-    for (let k = 5; k >= 1; k--) nd[k] = dq[k - 1] * (1 - hzCt - hzEt);
-    dq = nd;
-    // Late fees arrive in Milestone 4, penalty APR in Milestone 3. P.pen/P.retro no longer
-    // exist (referencing them would give NaN here) — penPool/penColl compute to a literal
-    // zero, but the output arrays are kept so the key set stays stable.
-    const penColl = 0;
-    penPool = 0;
-    coHist.push(co);
-    const recov = t > P.recLag ? coHist[t - 1 - P.recLag] * P.rec : 0;
-
-    const emiOrig = (planned + cureE) * (1 + P.convFee);
-    const dBlend = (planned + cureE) > 0 ? (P.dPl * planned + P.dCu * cureE) / (planned + cureE) : P.dPl;
-    emiOrigHist.push(emiOrig); dBlendHist.push(dBlend); emiOrigNetHist.push(emiOrig * (1 - dBlend));
-    let emiInt = 0, emiPrin = 0;
-    for (let k = 1; k <= 6; k++) if (t - k >= 1) { emiInt += emiOrigNetHist[t - 1 - k] * bInt[k - 1]; emiPrin += emiOrigNetHist[t - 1 - k] * bPrin[k - 1]; }
-    let emiDef = 0;
-    if (t - 2 >= 1) emiDef += P.t3 * emiOrigHist[t - 3] * dBlendHist[t - 3];
-    if (t - 3 >= 1) emiDef += (1 - P.t3) * emiOrigHist[t - 4] * dBlendHist[t - 4];
-    emiOut = Math.max(0, emiOut + emiOrig - emiPrin - emiDef);
-
-    // segBal[s] = segPre[s] - segDq[s] structurally cannot go negative in cockpit-reachable
-    // ranges (segDq[s] is bounded by segPre[s]*lossRateT/dqDenom, and lossRateT/dqDenom is
-    // well under 1) — Math.max(0, ...) is kept as a defensive floor, not a live clamp.
-    for (let s = 0; s < 3; s++) segBal[s] = Math.max(0, segPre[s] - segDq[s]);
+    // segDq[s] draws against segDqRaw (opening-balance basis, computed above) but is clamped
+    // to segPre[s] — the balance that actually SURVIVES this month's repayment — as a guard.
+    // At DEFAULTS this never binds (TEST 12 asserts 0 of 108 segment-months): segDqRaw[s] is
+    // bounded by segBalIn[s]*lossRateT/dqDenom, well under segPre[s] across the
+    // cockpit-reachable parameter range. Kept anyway because "cannot bind" is an asserted
+    // empirical property of DEFAULTS, not a proof, and the clamp is cheap insurance against it
+    // ever doing so under some future parameterisation.
+    for (let s = 0; s < 3; s++) {
+      segDq[s] = Math.min(segPre[s], Math.max(0, segDqRaw[s]));
+      segBal[s] = segPre[s] - segDq[s];
+    }
     const intBilled = segInt[0] + segInt[1] + segInt[2];
     const carried = segCarr[0] + segCarr[1] + segCarr[2];
     const outstanding = segOut[0] + segOut[1] + segOut[2];

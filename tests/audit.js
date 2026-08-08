@@ -58,20 +58,22 @@ let w2=0;for(let i=0;i<T;i++){const rhs=hc.goodAcct[i]+hc.blockedAcct[i]+hc.chur
 approx(w2,0,1e-9,'conservation holds under 5% churn');
 
 console.log('\n=== TEST 8: MONEY-SIDE SANITY ===');
-// Milestone 3c moves cum NI M36 from -P513.53m (3b, frozen fixture) to -P451.39m: a
-// +P62.15m swing (a smaller loss). Reconciled line by line against tests/fixtures/
-// model_3b_frozen.js at DEFAULTS, cumulative over 36 months:
-//   revTot +P181.58m  revInt +P170.99m is the dominant driver (see below), plus revConv
-//                     +P4.57m and emiInt +P6.03m (both follow the larger carried balance)
-//   grt     -P9.08m   gross receipts tax follows revTot (a cost, so it SUBTRACTS from NI)
-//   cof    -P35.61m   assets grow with the larger revBal, so funding cost rises (a cost)
-//   ncl    -P36.39m   the revolving book is bigger, so balance-sourced delinquency (revDq)
-//                     is bigger too (a cost)
-//   opex   -P38.36m   entirely collC (dqTot-driven collections cost), which rises with the
-//                     bigger delinquent stock (a cost)
-//   fraud   P0.00m    unchanged
-// Reconciliation: +181.58 (revTot) -9.08 (grt) -35.61 (cof) -36.39 (ncl) -0.00 (fraud)
-// -38.36 (opex) = +62.15m swing, i.e. -513.53 + 62.15 = -451.39, matching r.cum[35] exactly
+// Milestone 3c, F3 (the ruled design — 3rd review pass): cum NI M36 moves from -P513.53m
+// (3b, frozen fixture) to -P434.21m: a +P79.32m swing (a smaller loss). Reconciled line by
+// line against tests/fixtures/model_3b_frozen.js at DEFAULTS, cumulative over 36 months:
+//   revTot  +P179.08m  revInt +P170.99m is the dominant driver (see below), plus revConv
+//                      +P3.50m and emiInt +P4.60m (both follow the larger carried balance)
+//   grt      -P8.95m   gross receipts tax follows revTot (a cost, so it SUBTRACTS from NI)
+//   cof     -P33.69m   assets grow with the larger revBal, so funding cost rises (a cost)
+//   ncl     -P27.71m   the revolving book is bigger, so balance-sourced delinquency (revDq)
+//                      is bigger too (a cost) — SMALLER than a pooled/opening-basis design
+//                      would produce, because BAL_RISK_BY_SEG excludes the full-payer
+//                      segment from the loss base (see TEST 10b)
+//   opex    -P29.42m   entirely collC (dqTot-driven collections cost), which rises with the
+//                      bigger delinquent stock (a cost) — same exclusion effect as ncl
+//   fraud    P0.00m    unchanged
+// Reconciliation: +179.08 (revTot) -8.95 (grt) -33.69 (cof) -27.71 (ncl) -0.00 (fraud)
+// -29.42 (opex) = +79.32m swing, i.e. -513.53 + 79.32 = -434.21, matching r.cum[35] exactly
 // (both bases have pretax < 0 throughout, so ni == pretax and cum == cumOp — no CIT term
 // to reconcile).
 //
@@ -88,13 +90,20 @@ console.log('\n=== TEST 8: MONEY-SIDE SANITY ===');
 // consequence of the (explicitly PLACEHOLDER) segment parameters chosen for Milestone 3c,
 // not evidence of a bug — assert the number honestly rather than patch it to a preferred
 // figure.
+//
+// -P451.39m (an intermediate, never-fully-committed Milestone 3c state) is explicitly NOT
+// the target here — see the F3 brief. F3's ncl/opex/cof draws are SMALLER than that state's
+// because the full-payer segment is excluded from the balance-sourced loss base by
+// construction (BAL_RISK_BY_SEG), rather than entering dq[] on a pooled opening basis that
+// included it. Do not re-baseline this target back toward -451.39 without re-confirming the
+// defect diagnosis in the F3 brief.
 approx(r.beCash===null?1:0,1,0,'no cash breakeven inside 36 months (beCash='+r.beCash+')');
 approx(r.beStat===null?1:0,1,0,'no statutory breakeven inside 36 months (beStat='+r.beStat+')');
 approx(r.beOp===null?1:0,1,0,'no operating breakeven inside 36 months (beOp='+r.beOp+')');
 approx(r.beCashSust===null?1:0,1,0,'no sustained cash breakeven inside 36 months (beCashSust='+r.beCashSust+')');
 approx(r.beStatSust===null?1:0,1,0,'no sustained statutory breakeven inside 36 months (beStatSust='+r.beStatSust+')');
 approx(r.beOpSust===null?1:0,1,0,'no sustained operating breakeven inside 36 months (beOpSust='+r.beOpSust+')');
-approx(r.cum[last]/1e6,-451.39,0.001,'cumulative NI M36 ~ -P451m (Milestone 3c: segmented payment behaviour narrows 3b\'s loss)');
+approx(r.cum[last]/1e6,-434.21,0.001,'cumulative NI M36 ~ -P434m (Milestone 3c F3: segmented payment behaviour narrows 3b\'s loss)');
 
 console.log('\n=== TEST 9: TIMED SHOCK OFF BY DEFAULT ===');
 // CLAUDE.md non-negotiable: the timed shock lives only in the optional `shocks`
@@ -151,75 +160,35 @@ console.log('\n--- TEST 10b: TERM-LEVEL PIN ON revDq (what the roll-forward cann
 // from the rate at which it enters dq[], i.e. the double-count — fails here even though the
 // roll-forward still balances.
 //
-// Milestone 3c review correction: dqInBal is allocated proportionally to each segment's
-// POST-REPAYMENT balance (segPre), not its opening balance (segBalIn) — allocating to
-// opening balance while clamping at segPre mixed two different bases and silently destroyed
-// segment 0's ("full") entire allocated share every month, since segPre[0]==0 exactly by
-// definition (a full payer's balance is gone by month-end). That was a real double-count:
-// money entered dq[] via the unaffected aggregate dqIn but was never removed from revBal.
-// With the segPre basis, revDq = SUM of per-segment min(segPre[s], max(0, dqInBal*share[s]))
-// terms, where share[s]=segPre[s]/sum(segPre) — and this now reduces EXACTLY to the pooled
-// 3b quantity min(revBalPre, max(0,dqInBal)), because sum(segPre)==revBalPre and a
-// per-segment clamp can only bind if the pooled clamp binds. Both the segment-level
-// reconstruction AND the restored pooled reconstruction are asserted below as independent
-// hard pins — having both is strictly better than either alone, since a bug that satisfies
-// one shape (e.g. a mis-scaled but still-pooled-consistent allocation) can still be caught
-// by the other.
+// F3 (the ruled design, Milestone 3c 3rd review pass): the balance-sourced draw is derived
+// per segment from segBalIn — the OPENING, post-migration balance (3b's timing convention,
+// KEPT unchanged) — with the full-payer segment (0) excluded BY CONSTRUCTION via
+// BAL_RISK_BY_SEG=[0,1,1], not via a clamp that happens to floor it. So
+// revDq == dqInBal == (segBalIn[1]+segBalIn[2]) * unitLoss[t] / dqDenom every month, with no
+// allocation step to reason about (an earlier review pass allocated a POOLED dqInBal
+// proportionally to segPre with a clamp; that mixed opening and post-repayment bases and
+// silently destroyed segment 0's share via the clamp — a real double-count, since money
+// still entered dq[] via the unaffected aggregate dqIn. Reverted; see the F3 brief).
 //
 // The reconstruction below rebuilds the segment state from PUBLISHED arrays only —
-// segAcctFull/Part/Min and segBalFull/Part/Min (previous month's CLOSING values, the
-// "opening" convention used throughout this file) migrated forward on DEFAULTS.payMigrate —
-// plus DEFAULTS.paySegMix0/payRateBySeg/apr/minPayRate/minPayFloor and the published
-// r.stmtResidual/r.unitLoss arrays. No engine internals are read.
+// segBalFull/Part/Min (previous month's CLOSING values, the "opening" convention used
+// throughout this file, zero at i==0) migrated forward on DEFAULTS.payMigrate — plus the
+// published r.unitLoss array. No engine internals are read.
 const dqDenom=(1-DEFAULTS.phiC-DEFAULTS.phiE)+DEFAULTS.phiE*DEFAULTS.dCu;
 const CARRY_BY_SEG=[0,1,1];
+const BAL_RISK_BY_SEG=[0,1,1];
 const rowVecTimesMatrix=(v,M)=>{const out=[0,0,0];for(let j=0;j<3;j++){let s=0;for(let k=0;k<3;k++)s+=v[k]*M[k][j];out[j]=s;}return out;};
-let worstDqBal=0,worstDqBalT=0,worstPooled=0,worstPooledT=0,segClampBinds=0,poolClampBinds=0;
-let segAcctPrev=[0,0,0],segBalPrev=[0,0,0];
+let worstDqBal=0,worstDqBalT=0;
+let segBalPrev=[0,0,0];
 for(let i=0;i<T;i++){
-  const opening=i?r.revBal[i-1]:0;
-  const segAcctIn=rowVecTimesMatrix(segAcctPrev,DEFAULTS.payMigrate);
   const segBalIn=rowVecTimesMatrix(segBalPrev,DEFAULTS.payMigrate);
-  const segAcctTot=segAcctIn[0]+segAcctIn[1]+segAcctIn[2];
-  const w=segAcctTot>0?[segAcctIn[0]/segAcctTot,segAcctIn[1]/segAcctTot,segAcctIn[2]/segAcctTot]:DEFAULTS.paySegMix0.slice();
-  const stmtResidual=r.stmtResidual[i];
-  const dqInBal=opening*r.unitLoss[i]/dqDenom;
-  let segPre=[0,0,0],segDqExp=[0,0,0];
-  for(let s=0;s<3;s++){
-    const segInt=segBalIn[s]*DEFAULTS.apr;
-    const segCarr=stmtResidual*w[s]*CARRY_BY_SEG[s];
-    const segOut=segBalIn[s]+segInt+segCarr;
-    const minPayS=Math.min(segOut,Math.max(DEFAULTS.minPayRate*segOut,segAcctIn[s]*DEFAULTS.minPayFloor));
-    const segRepaid=Math.min(segOut,Math.max(minPayS,DEFAULTS.payRateBySeg[s]*segOut));
-    segPre[s]=segOut-segRepaid;
-  }
-  const segPreTot=segPre[0]+segPre[1]+segPre[2];
-  for(let s=0;s<3;s++){
-    const share=segPreTot>0?segPre[s]/segPreTot:0;
-    const linTerm=Math.max(0,dqInBal*share);
-    if(linTerm>segPre[s]+1e-6*(Math.abs(segPre[s])||1)) segClampBinds++;
-    segDqExp[s]=Math.min(segPre[s],linTerm);
-  }
-  const expectedRevDq=segDqExp[0]+segDqExp[1]+segDqExp[2];
+  const expectedRevDq=(segBalIn[1]+segBalIn[2])*r.unitLoss[i]/dqDenom;
   const rel=Math.abs(r.revDq[i]-expectedRevDq)/(Math.abs(expectedRevDq)||1);
   if(rel>worstDqBal){worstDqBal=rel;worstDqBalT=i+1;}
-
-  // Restored pooled reconstruction (3b's original TEST 10b shape), computed from the same
-  // reconstructed segment state summed back to a pool — an independent hard assertion, not
-  // a diagnostic, now that the allocation basis fix makes it hold exactly again.
-  const pooledLin=Math.max(0,dqInBal);
-  if(pooledLin>segPreTot+1e-6*(Math.abs(segPreTot)||1)) poolClampBinds++;
-  const pooledRecon=Math.min(segPreTot,pooledLin);
-  const poolRel=Math.abs(r.revDq[i]-pooledRecon)/(Math.abs(pooledRecon)||1);
-  if(poolRel>worstPooled){worstPooled=poolRel;worstPooledT=i+1;}
-
-  segAcctPrev=[r.segAcctFull[i],r.segAcctPart[i],r.segAcctMin[i]];
   segBalPrev=[r.segBalFull[i],r.segBalPart[i],r.segBalMin[i]];
 }
-approx(worstDqBal,0,1e-12,'revDq[t] == sum_s min(segPre[s], max(0, dqInBal*share[s])) every month (segment-level reconstruction)');
-console.log('   worst monthly rel error:',worstDqBal.toExponential(2),'at M'+worstDqBalT,'| per-segment clamp binds in',segClampBinds,'of',T*3,'segment-months');
-approx(worstPooled,0,1e-12,'revDq[t] == min(revBalPre, max(0, revBal[t-1]*unitLoss[t]/dqDenom)) every month (restored pooled reconstruction)');
-console.log('   worst monthly rel error:',worstPooled.toExponential(2),'at M'+worstPooledT,'| pooled clamp binds in',poolClampBinds,'of',T,'months');
+approx(worstDqBal,0,1e-12,'revDq[t] == (segBalIn[1]+segBalIn[2]) * unitLoss[t] / dqDenom every month (segment-level, opening-balance reconstruction)');
+console.log('   worst monthly rel error:',worstDqBal.toExponential(2),'at M'+worstDqBalT);
 
 // Statement-sourced pin using the newly-published stmtResidual array. dqInStmt itself is
 // UNCHANGED by Milestone 3c (still lossP/dqDenom, segmentation only touches the
@@ -239,18 +208,8 @@ for(let i=0;i<T;i++){
 approx(worstDqStmt,0,1e-12,'dqInStmt (reconstructed from stmt - stmtResidual/(1-plannedEmi)) == lossP[t]/dqDenom every month');
 console.log('   worst monthly rel error:',worstDqStmt.toExponential(2),'at M'+worstDqStmtT);
 
-// Classic 3b complement, restored: whatever dqIn books BEYOND revDq must be exactly the
-// statement-sourced inflow lossP/dqDenom. This assumed revDq == dqInBal exactly (no clamp
-// anywhere) — which is exactly what the segPre allocation-basis fix restores at DEFAULTS
-// (segClampBinds == poolClampBinds == 0 above), so this now holds again.
-let worstDqComplement=0,worstDqComplementT=0;
-for(let i=0;i<T;i++){
-  const expected=r.lossP[i]/dqDenom;
-  const rel=Math.abs((r.dqIn[i]-r.revDq[i])-expected)/(Math.abs(expected)||1);
-  if(rel>worstDqComplement){worstDqComplement=rel;worstDqComplementT=i+1;}
-}
-approx(worstDqComplement,0,1e-12,'dqIn[t] - revDq[t] == lossP[t]/dqDenom (statement-sourced inflow) every month (classic 3b complement, restored)');
-console.log('   worst monthly rel error:',worstDqComplement.toExponential(2),'at M'+worstDqComplementT);
+// Classic 3b complement now lives in TEST 12b (see below), where it's paired with the
+// sum(segDq)==revDq check so 12b is self-sufficient.
 
 let negBal=false; for(let i=0;i<T;i++) if(r.revBal[i]<-1e-6) negBal=true;
 approx(negBal?0:1,1,0,'revBal >= 0 every month');
@@ -453,6 +412,67 @@ for(const row of DEFAULTS.payMigrate){migRowSum=Math.max(migRowSum,Math.abs(row[
 approx(migRowSum,0,1e-15,'each row of DEFAULTS.payMigrate sums to 1.0');
 const mixSum=DEFAULTS.paySegMix0[0]+DEFAULTS.paySegMix0[1]+DEFAULTS.paySegMix0[2];
 approx(Math.abs(mixSum-1),0,1e-15,'DEFAULTS.paySegMix0 sums to 1.0');
+
+console.log('\n--- TEST 12b: F3 BALANCE-SOURCED DRAW — CLAMP NEVER BINDS; SEGMENT DRAW AND dqInBal EACH PINNED TO A PUBLISHED ENGINE ARRAY ---');
+// Three checks, each stating exactly which published engine array(s) it reads:
+//
+// 1. Clamp check (empirical property, not a pin): the clamp segDq[s] = min(segPre[s],
+//    max(0, segDqRaw[s])) never binds at DEFAULTS. Reconstructed entirely from published
+//    segAcctFull/Part/Min, segBalFull/Part/Min, stmtResidual, unitLoss — no engine internals
+//    read. Asserts every segDqRaw[s] <= its segPre[s], every segment, every month.
+// 2. sum(segDq) check: READS published r.revDq. Pins the engine's per-segment expression
+//    segDqRaw[s] = segBalIn[s]*lossRateT/dqDenom*BAL_RISK_BY_SEG[s] — mutating it makes the
+//    test-side sum(segDq) diverge from the published revDq[t].
+// 3. Complement check: READS published r.dqIn, r.revDq, r.lossP. Pins the engine's separate
+//    top-level expression dqInBal = (segBalIn[1]+segBalIn[2])*lossRateT/dqDenom — dropping a
+//    segment from dqInBal (or any other mutation of it) makes dqIn - revDq diverge from
+//    lossP/dqDenom.
+//
+// These two pins are independent of EACH OTHER (one reads revDq, the other reads dqIn), but
+// they do not cross-check each other's engine expression — each is pinned against its own
+// published output.
+let clampBinds=0, worstSegDqSum=0, worstSegDqSumT=0;
+let segAcctPrevC=[0,0,0], segBalPrevC=[0,0,0];
+for(let i=0;i<T;i++){
+  const segAcctIn=rowVecTimesMatrix(segAcctPrevC,DEFAULTS.payMigrate);
+  const segBalIn=rowVecTimesMatrix(segBalPrevC,DEFAULTS.payMigrate);
+  const segAcctTot=segAcctIn[0]+segAcctIn[1]+segAcctIn[2];
+  const w=segAcctTot>0?[segAcctIn[0]/segAcctTot,segAcctIn[1]/segAcctTot,segAcctIn[2]/segAcctTot]:DEFAULTS.paySegMix0.slice();
+  const stmtResidual=r.stmtResidual[i];
+  const segPreC=[0,0,0], segDqRaw=[0,0,0];
+  for(let s=0;s<3;s++){
+    const segInt=segBalIn[s]*DEFAULTS.apr;
+    const segCarr=stmtResidual*w[s]*CARRY_BY_SEG[s];
+    const segOut=segBalIn[s]+segInt+segCarr;
+    const minPayS=Math.min(segOut,Math.max(DEFAULTS.minPayRate*segOut,segAcctIn[s]*DEFAULTS.minPayFloor));
+    const segRepaid=Math.min(segOut,Math.max(minPayS,DEFAULTS.payRateBySeg[s]*segOut));
+    segPreC[s]=segOut-segRepaid;
+    segDqRaw[s]=segBalIn[s]*r.unitLoss[i]/dqDenom*BAL_RISK_BY_SEG[s];
+  }
+  for(let s=0;s<3;s++) if(segDqRaw[s]>segPreC[s]+1e-6*(Math.abs(segPreC[s])||1)) clampBinds++;
+  const sumSegDq=segPreC.reduce((acc,pre,s)=>acc+Math.min(pre,Math.max(0,segDqRaw[s])),0);
+  const rel=Math.abs(sumSegDq-r.revDq[i])/(Math.abs(r.revDq[i])||1);
+  if(rel>worstSegDqSum){worstSegDqSum=rel;worstSegDqSumT=i+1;}
+  segAcctPrevC=[r.segAcctFull[i],r.segAcctPart[i],r.segAcctMin[i]];
+  segBalPrevC=[r.segBalFull[i],r.segBalPart[i],r.segBalMin[i]];
+}
+approx(clampBinds,0,0,'segDq clamp never binds at DEFAULTS (segDqRaw[s] <= segPre[s] every segment, every month)');
+console.log('   clamp binds in',clampBinds,'of',T*3,'segment-months');
+approx(worstSegDqSum,0,1e-12,'sum(segDq) reconstructed from published segment arrays == published revDq[t] every month');
+console.log('   worst monthly rel error:',worstSegDqSum.toExponential(2),'at M'+worstSegDqSumT);
+
+// Classic 3b complement, restored as a hard assertion: whatever dqIn books BEYOND revDq must
+// be exactly the statement-sourced inflow lossP/dqDenom. This holds because F3's balance-
+// sourced draw has no clamp binding at DEFAULTS (see the clamp-bind count above), so
+// revDq == dqInBal exactly and dqIn - revDq == dqInStmt == lossP/dqDenom.
+let worstDqComplement=0,worstDqComplementT=0;
+for(let i=0;i<T;i++){
+  const expected=r.lossP[i]/dqDenom;
+  const rel=Math.abs((r.dqIn[i]-r.revDq[i])-expected)/(Math.abs(expected)||1);
+  if(rel>worstDqComplement){worstDqComplement=rel;worstDqComplementT=i+1;}
+}
+approx(worstDqComplement,0,1e-12,'dqIn[t] - revDq[t] == lossP[t]/dqDenom (statement-sourced inflow) every month (classic 3b complement, restored)');
+console.log('   worst monthly rel error:',worstDqComplement.toExponential(2),'at M'+worstDqComplementT);
 
 // payRateEff[t] == revRepaid[t] / (revBal[t-1] + revInt[t] + revCarried[t]), rebuilt from
 // PUBLISHED arrays (0 when the denominator is 0). Non-tautological in the sense that it

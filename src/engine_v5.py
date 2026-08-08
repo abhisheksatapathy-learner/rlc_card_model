@@ -29,6 +29,12 @@ DATA = ROOT / "data"
 # the statement they carry.
 CARRY_BY_SEG = [0.0, 1.0, 1.0]
 
+# Segments that can carry BALANCE-SOURCED credit risk. A full payer extinguishes its
+# balance every month, so there is no balance left to roll into delinquency — its risk
+# lives in dqInStmt (missing the statement outright, a separate path) and in payMigrate
+# (ceasing to be a full payer). Charging it here too would double-count.
+BAL_RISK_BY_SEG = [0.0, 1.0, 1.0]
+
 
 def row_vec_times_matrix(v, M):
     """out[j] = sum_i v[i]*M[i][j] — row vector times row-stochastic matrix. Explicit
@@ -263,39 +269,77 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
 
         stmt = billed
 
-        # ---- Total credit exposure basis for dqIn (Milestone 3b) -----------------------
-        # Through 3a, dqIn was founded on billed volume only, so the revolving balance was
-        # charged nothing on the P&L no matter how large it grew. `opening` (this month's
-        # revolving balance, still carrying LAST month's closing value at this point in the
-        # loop — the account state machine and the revolving block below haven't touched it
-        # yet) is real credit exposure too. Apply the SAME blended, timed-shock-adjusted
-        # unit-loss rate that billed volume gets (lossP / billed) to that opening balance,
-        # and fold the result into the SAME dqIn cascade — one basis, one rate, one inflow,
-        # rather than a second loss mechanism living beside the first. dqIn is split into
-        # its statement-sourced and balance-sourced components (dqInStmt / dqInBal) because
-        # everything downstream that means "share of THIS statement" (planned EMI split, the
-        # transactor/revolver residual split, fullpayShareByCohort, account-side pdqAcct)
-        # must keep subtracting only dqInStmt — subtracting the combined dqIn there would
-        # deduct balance-sourced money from statement volume it was never part of, i.e.
-        # double-count it against dollars that were never billed this month.
-        opening = revBal
-        # Guard: if billed falls to 0, lossRateT floors to 0 and dqInBal stops accruing — the
-        # revolving book runs off with no further loss attribution (riskless run-off).
-        # Unreachable from the cockpit UI and realistic demand paths.
+        # ---- Segmented payment behaviour (Milestone 3c): migrate the opening state ------
+        # Hoisted here — the ONE structural change from 3b's statement order (F3, Milestone
+        # 3c 3rd review pass). The balance-sourced delinquency draw below is derived from
+        # segBalIn, the OPENING, post-migration segment balance, which depends only on last
+        # month's segAcct/segBal and this month's payMigrate — nothing else in the loop.
+        # segAcct/segBal still hold month t-1's CLOSING values here — the account state
+        # machine (further down this loop) hasn't touched them yet. Rows of payMigrate are
+        # stochastic, so sum(segBalIn) == last month's revBal exactly.
+        segAcctIn = row_vec_times_matrix(segAcct, P["payMigrate"])
+        segBalIn = row_vec_times_matrix(segBal, P["payMigrate"])
+        # Segment weights — account shares of the opening, post-migration performing book.
+        # Falls back to paySegMix0 when the book is empty (month 1), which is what makes
+        # month 1 reduce exactly to 3b's constant revolveRate.
+        segAcctTot = segAcctIn[0] + segAcctIn[1] + segAcctIn[2]
+        if segAcctTot > 0:
+            w = [segAcctIn[0] / segAcctTot, segAcctIn[1] / segAcctTot, segAcctIn[2] / segAcctTot]
+        else:
+            w = [P["paySegMix0"][0], P["paySegMix0"][1], P["paySegMix0"][2]]
+
+        # dqDenom / dqInStmt depend only on billed/lossP — never on the revolving balance.
+        # Guard: if billed falls to 0, lossRateT floors to 0 and the balance-sourced draw
+        # below stops accruing — the revolving book runs off with no further loss
+        # attribution (riskless run-off). Unreachable from the cockpit UI and realistic
+        # demand paths.
         lossRateT = lossP / billed if billed > 0 else 0.0   # blended unit-loss rate this month, post timed-shock
-        lossPBal = opening * lossRateT
         dqDenom = (1 - P["phiC"] - P["phiE"]) + P["phiE"] * P["dCu"]
         dqInStmt = lossP / dqDenom
-        dqInBal = lossPBal / dqDenom
+
+        # ---- Balance-sourced delinquency (Milestone 3c, F3 — the ruled design) -----------
+        # A full payer ("full", segment 0) extinguishes its balance every month, so it has
+        # no balance left to roll into delinquency. Its credit risk lives in two OTHER
+        # places, unaffected by this block: dqInStmt (it misses the statement outright — a
+        # separate path, above) and payMigrate (it stops being a full payer next month).
+        # Charging it a balance-sourced draw here too would double-count. BAL_RISK_BY_SEG
+        # (module scope, next to CARRY_BY_SEG) excludes it BY CONSTRUCTION — not via a clamp
+        # that happens to floor it at zero.
+        #
+        # Basis is OPENING balance (segBalIn, this month's post-migration balance, before
+        # this month's repayment) — 3b's deliberate timing convention (one-month seasoning
+        # lag), KEPT here unchanged. A post-repayment (segPre) basis was tried in an earlier
+        # review pass and reverted: it silently changed 3b's timing semantics inside what
+        # was meant to be a pure segmentation refactor. Re-basing to post-repayment is a
+        # real, separate modelling question — deferred to Milestone 3d, not decided here.
+        #
+        # segDqRaw is written per segment, and dqInBal is written AGAIN as its own
+        # top-level expression — deliberately not sum(segDqRaw) — because audit.js TEST 12b
+        # pins the two SEPARATELY, not against each other: sum(segDq) is checked against the
+        # published revDq, and dqInBal is checked against the published dqIn via the
+        # complement dqIn - revDq == lossP/dqDenom. Do not "simplify" this into a single sum.
+        segDqRaw = [0.0, 0.0, 0.0]
+        for s in range(3):
+            segDqRaw[s] = segBalIn[s] * lossRateT / dqDenom * BAL_RISK_BY_SEG[s]
+        dqInBal = (segBalIn[1] + segBalIn[2]) * lossRateT / dqDenom
         dqIn = dqInStmt + dqInBal
+        # dqShiftMult (Monte Carlo only — 0 at DEFAULTS, see TEST 9) is applied to both legs
+        # and to each segment's raw draw, so revDq (== sum(segDq)) keeps matching dqInBal
+        # exactly even under a shock.
         dqShiftMult = 1 + ov.dq_shift
         dqInStmt *= dqShiftMult
         dqInBal *= dqShiftMult
         dqIn *= dqShiftMult
-        if dqIn < 0:   # mirrors the old max(0.0, ...) floor
+        segDqRaw[0] *= dqShiftMult
+        segDqRaw[1] *= dqShiftMult
+        segDqRaw[2] *= dqShiftMult
+        if dqIn < 0:   # mirrors the old max(0.0, ...) floor, extended per segment
             dqIn = 0.0
             dqInStmt = 0.0
             dqInBal = 0.0
+            segDqRaw[0] = 0.0
+            segDqRaw[1] = 0.0
+            segDqRaw[2] = 0.0
 
         # Cure hazards, time-varying under the timed shock. Suppressing cures is how blocked
         # customers exit permanently: fewer recover, the rest age through to charge-off.
@@ -303,18 +347,12 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         hzCt = P["hzC"] * (TS["cureMult"][i] if TS else 1.0)
         hzEt = P["hzE"] * (TS["cureMult"][i] if TS else 1.0)
 
-        # ---- Delinquency buckets (Milestone 3b: dqIn carries the balance-sourced share too) ----
-        # No new P&L term is added here and nothing is double-counted: dqIn (statement- +
-        # balance-sourced) is the ONLY money entering dq[0]. It ages through the existing six
-        # buckets exactly as before and charges off via the existing co -> ncl = co - recov +
-        # emiDef path below. The balance-sourced peso leaves revBal exactly once (as revDq,
-        # in the revolving block further down) and enters dq[] exactly once (right here) —
-        # one peso, one inflow, one eventual charge-off, AT DEFAULTS and across the
-        # cockpit-reachable parameter range. This is NOT an unconditional guarantee: revDq
-        # (below) clamps the outflow from revBal to revBalPre, so under extreme parameters
-        # where dqInBal exceeds revBalPre, the clamp binds — more money enters dq[] here than
-        # actually leaves revBal, and the one-peso identity degrades into a phantom loss.
-        # Unreachable from the cockpit UI, Monte Carlo, or realistic demand paths.
+        # ---- Delinquency buckets ----------------------------------------------------------
+        # co/cureF/cureE read the PRE-update dq[] (last month's closing buckets) — 3b's
+        # position, restored (F3 needs no reorder here). No new P&L term is added here and
+        # nothing is double-counted: dqIn (statement- + balance-sourced) is the ONLY money
+        # entering dq[0]. It ages through the existing six buckets exactly as before and
+        # charges off via the existing co -> ncl = co - recov + emiDef path below.
         blkPrevBal = sum(dq)
         co = dq[5] * (1 - hzCt - hzEt)
         cureF = blkPrevBal * hzCt
@@ -332,7 +370,8 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         coHist.append(co)
         recov = coHist[t - 1 - P["recLag"]] * P["rec"] if t > P["recLag"] else 0.0
 
-        # EMI — planned splits off the STATEMENT only, so it must use dqInStmt (see comment above).
+        # EMI — planned splits off the STATEMENT only, so it must use dqInStmt. Back in 3b's
+        # position (top of the EMI block, after the dq cascade) — F3 needs no reorder here.
         planned = (stmt - dqInStmt) * P["plannedEmi"]
         emiOrig = (planned + cureE) * (1 + P["convFee"])
         dBlend = (P["dPl"] * planned + P["dCu"] * cureE) / (planned + cureE) if (planned + cureE) > 0 else P["dPl"]
@@ -359,23 +398,9 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         # cascade's job; accounts leave the performing matrix into dq[0] via the existing
         # inflowAcct path and re-enter on cure.
         #
-        # (a) Migrate the OPENING performing state (both accounts and balance, on the same
-        # matrix — rows are stochastic so both sums are preserved; average balance per
-        # account within a segment is assumed uniform, so segBal x M is the balance carried
-        # by the migrating accounts). segAcct/segBal still hold month t-1's CLOSING values
-        # here — the account state machine (further down this loop) hasn't touched them yet.
-        segAcctIn = row_vec_times_matrix(segAcct, P["payMigrate"])
-        segBalIn = row_vec_times_matrix(segBal, P["payMigrate"])
-        # (b) Segment weights — account shares of the opening, post-migration performing
-        # book. Falls back to paySegMix0 when the book is empty (month 1), which is what
-        # makes month 1 reduce exactly to 3b's constant revolveRate.
-        segAcctTot = segAcctIn[0] + segAcctIn[1] + segAcctIn[2]
-        if segAcctTot > 0:
-            w = [segAcctIn[0] / segAcctTot, segAcctIn[1] / segAcctTot, segAcctIn[2] / segAcctTot]
-        else:
-            w = [P["paySegMix0"][0], P["paySegMix0"][1], P["paySegMix0"][2]]
-        # (c) Per-segment revolving arithmetic. stmtResidual is the residual not going to
-        # delinquency or the EMI sub-book — computed once, reused here and for
+        # segAcctIn/segBalIn/segAcctTot/w were hoisted above (see comment there); this block
+        # picks up from the per-segment arithmetic. stmtResidual is the residual not going
+        # to delinquency or the EMI sub-book — computed once, reused here and for
         # transactorAmt below (Milestone 3c also publishes it as its own output array).
         stmtResidual = stmt - dqInStmt - planned
         segInt = [0.0, 0.0, 0.0]; segCarr = [0.0, 0.0, 0.0]; segOut = [0.0, 0.0, 0.0]
@@ -391,27 +416,17 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
             minPayS = min(segOut[s], max(P["minPayRate"] * segOut[s], segAcctIn[s] * P["minPayFloor"]))
             segRepaid[s] = min(segOut[s], max(minPayS, P["payRateBySeg"][s] * segOut[s]))
             segPre[s] = segOut[s] - segRepaid[s]
-        # Balance-sourced delinquency, allocated PROPORTIONALLY to each segment's
-        # POST-REPAYMENT balance (segPre), NOT its opening balance (segBalIn) — a Milestone
-        # 3c review correction. Allocating to the opening balance while clamping at segPre
-        # mixes two different bases: segment 0 ("full") repays in full by definition, so
-        # segPre[0] == 0 EXACTLY every month, and any opening-balance share routed to it was
-        # silently destroyed by the clamp — money entered dq[] (via the unaffected aggregate
-        # dqIn) that was never actually removed from revBal, a real double-count. Money the
-        # customer just repaid cannot go delinquent; the only coherent basis is the balance
-        # that SURVIVES this month's repayment. This also restores the intended aggregate
-        # identity exactly: sum(segDq) == min(revBalPre, max(0,dqInBal)), the pooled 3b
-        # quantity, because sum(segPre) == revBalPre and a per-segment clamp can only bind if
-        # the pooled clamp binds — which is what makes 3c genuinely behaviour-preserving on
-        # the credit side (the milestone's stated requirement). Nothing segment-specific is
-        # assumed here (that stays Milestone 3d's job): every surviving peso still bears the
-        # identical portfolio unit-loss rate; the allocation is mechanically forced by what
-        # balance exists after repayment, not by segment risk.
-        segPreTot = segPre[0] + segPre[1] + segPre[2]
+        # segDq[s] draws against segDqRaw (opening-balance basis, computed above) but is
+        # clamped to segPre[s] — the balance that actually SURVIVES this month's repayment —
+        # as a guard. At DEFAULTS this never binds (TEST 12 asserts 0 of 108
+        # segment-months): segDqRaw[s] is bounded by segBalIn[s]*lossRateT/dqDenom, well
+        # under segPre[s] across the cockpit-reachable parameter range. Kept anyway because
+        # "cannot bind" is an asserted empirical property of DEFAULTS, not a proof, and the
+        # clamp is cheap insurance against it ever doing so under some future
+        # parameterisation.
         for s in range(3):
-            share = segPre[s] / segPreTot if segPreTot > 0 else 0.0
-            segDq[s] = min(segPre[s], max(0.0, dqInBal * share))
-            segBal[s] = max(0.0, segPre[s] - segDq[s])
+            segDq[s] = min(segPre[s], max(0.0, segDqRaw[s]))
+            segBal[s] = segPre[s] - segDq[s]
         intBilled = segInt[0] + segInt[1] + segInt[2]
         carried = segCarr[0] + segCarr[1] + segCarr[2]
         outstanding = segOut[0] + segOut[1] + segOut[2]
