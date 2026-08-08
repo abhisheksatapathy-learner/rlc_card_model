@@ -170,16 +170,101 @@ transactor share (paid in full) and a revolver share (carried, accruing interest
   6 months) — `apr` must never be raised above `aprCap` without a regulatory check.
   `audit.js` TEST 10 asserts `apr <= aprCap`.
 - **Balance conservation is now a non-negotiable alongside account conservation.**
-  `revBal[t] == revBal[t-1] + intBilled[t] + revCarried[t] - revRepaid[t] - coFromRev[t]`
+  `revBal[t] == revBal[t-1] + intBilled[t] + revCarried[t] - revRepaid[t] - revDq[t]`
   holds to ~1e-12 or better every month (`audit.js` TEST 10), the same way `cumGross =
   goodAcct + blockedAcct + churnedCum + chargedOffCum` holds for accounts (TEST 1). Any
-  change touching the revolver roll-forward must preserve it.
-- **`coFromRev` is an interim proxy** — the revolving book is written down at the
-  portfolio's current statement charge-off intensity (`co / stmt`). It books no new P&L
-  cost (the existing `co`/`ncl` machinery already books that loss); it is a balance-side
-  write-off only, pending Milestone 3b re-founding `dqIn` on balance.
-- **Deferred to Milestone 3b, deliberately not done here:** the `floatA`/`revBal` funding
-  overlap (both currently sit in `assets` uncombined), and revolver ECL (`revBal` is in
-  `assets`/`cof` but not `ecl`). Do not add either without a Master decision first.
-- `fullpayShareByCohort`/`profiles` (the cross-sell full-pay share) is unchanged in 3a —
-  a revolver split arguably affects it, but that is out of scope pending a Master decision.
+  change touching the revolver roll-forward must preserve it. (As of 3a this used a
+  `coFromRev` proxy term instead of `revDq` — corrected in Milestone 3b, see below.)
+- **[Superseded by Milestone 3b — kept for history]** 3a booked no P&L cost against the
+  revolving book: `coFromRev` wrote the balance down at the portfolio's statement
+  charge-off intensity (`co / stmt`) with no corresponding `co`/`ncl` impact. Milestone 3b
+  replaced this with a real, balance-responsive credit cost. See the Milestone 3b section.
+- **[Superseded by Milestone 3b — kept for history]** The `floatA`/`revBal` funding overlap
+  and revolver ECL, deferred here, were both resolved in Milestone 3b. See below.
+- `fullpayShareByCohort`/`profiles` (the cross-sell full-pay share) is unchanged in 3a and
+  3b — see the Milestone 3b section for the recorded decision on its future direction.
+
+## Milestone 3b state (credit cost re-founded on balance, not just statement)
+
+**Credit losses are now balance-driven, not statement-driven.** `dqIn` used to be founded
+on billed volume alone; it is now founded on total credit exposure — billed volume PLUS the
+opening revolving balance (`revBal` from the prior month), both charged the SAME blended
+unit-loss rate through the SAME six-bucket cascade. `dqIn` splits into `dqInStmt` (feeds
+`planned`, `carried`, `fullpayShareByCohort`, `pdqAcct` — anything meaning "share of THIS
+statement") and `dqInBal` (a new, published output array `revDq`: the balance-sourced peso
+leaves `revBal` exactly once and enters `dq[]` exactly once, ages through the existing
+`co`/`ncl` machinery, and is priced with **no new P&L term**). The old `coFromRev` proxy is
+gone.
+
+- **`payRate: 0` is a minimum-payment book, not a non-repayment scenario.** `repaid` is
+  `max(minPay, payRate * outstanding)`, and `minPay` is itself floored at the 5% BSP
+  regulatory minimum (`minPayRate: 0.05`) — so `payRate: 0` still repays 5% of outstanding
+  every month. Reading `payRate: 0` as "nobody pays" misreads every sensitivity built on
+  it. **The real 3a-era bug was that P&L credit cost was FROZEN regardless of repayment
+  behaviour**: cumulative NCL was bit-identical at ₱147.38m for every value of `payRate`
+  and `revolveRate`, because credit cost was statement-based and did not respond to
+  `revBal` at all — so `payRate: 0` moved cum NI M36 from -₱422.91m (baseline) to
+  +₱163.74m, since a growing balance kept earning interest while costing nothing on the
+  P&L. That freeze, not "the model rewarded non-repayment," is what Milestone 3b fixes.
+  Under 3b, `payRate: 0` moves cum NI M36 to -₱332.79m vs a -₱513.53m baseline — still a
+  loss both ways, and NCL is now monotone in both drivers, with more than a 2x spread:
+  ₱150.71m at `payRate: 0.90` up to ₱325.15m at `payRate: 0`; ₱176.73m at `revolveRate:
+  0.20` up to ₱235.43m at `0.60`.
+- **Candidate for LATER work (not implemented, not scheduled here):** a genuine
+  "nobody repays" distress scenario would need `minPayRate: 0` as well as `payRate: 0` —
+  `payRate: 0` alone still floors at the 5% BSP minimum. That belongs with the Timed
+  Shock / stress-scenario work, not as a core regression gate on `DEFAULTS`.
+- **A residual remains on the CASH basis**: `payRate: 0` still shows a smaller loss than
+  baseline (both negative), because the six-bucket charge-off cascade plus the recovery
+  lag mean losses on a still-growing tail-end balance fall partly outside the 36-month
+  window while the interest income on that same growth is recognized immediately, with no
+  lag. On the STATUTORY basis (`cumStat`, which provisions ECL upfront via `eclRev`) this
+  residual is gone: `payRate: 0` shows -₱696.45m vs -₱695.84m baseline — essentially flat,
+  not better. This cash/statutory divergence is the dual-basis design working as intended
+  (see `docs/METHODOLOGY.md`, "a loss spike hits the statutory P&L immediately... but does
+  not hit cash until charge-offs mature"), not a defect introduced here — flagged for the
+  Master rather than patched with a second credit-cost mechanism, which the brief for this
+  milestone explicitly ruled out.
+- **`eclRev` is a PLACEHOLDER** (0.02, materially above `eclFloat`'s 0.01) — stage-1 PFRS 9
+  coverage on the PERFORMING revolving balance (`revBal` after the `revDq` outflow). Not
+  calibrated against real portfolio data.
+- **`apr` sitting at the BSP ceiling is now load-bearing for viability, not just revenue
+  upside.** `apr: 0` is WORSE than having no revolver at all: a balance that earns nothing
+  still draws funding cost (`cof`, via `assets`) and now credit cost (`revDq`/`ncl`) too, so
+  an unpriced revolver is a pure drag. `aprCap` (BSP Circular 1165) is reviewed by the
+  regulator every six months — a future review that moves the ceiling changes the ceiling
+  this model must track, not just a number to bump.
+- **Float/funding no longer double-counts the revolver leg.** `floatA` used to fund the
+  whole statement (`stmt * floatm`) regardless of split, overlapping with `revBal` once 3a
+  made it a persistent, compounding funded stock. `floatA` now funds only the transactor
+  leg, across a new `graceDays: 21` window (`graceDays / 30` months); `floatm` is kept as a
+  buffer multiplier on top of that window rather than dropped, since Excel builder rows
+  still reference it. `assets = floatA + dqTot + emiOut + revBal` is unchanged as a literal
+  identity (`audit2.js` MONEY TEST E).
+- **The revolving-account count used to scale `minPayFloor` is now the opening (prior
+  month's closing) `goodAcct * revolveRate`**, not `actives * revolveRate` — `actives` is
+  only the transacting share and undercounts accounts that carry a balance without
+  transacting that month. In practice this is non-binding almost everywhere at current
+  parameters (`payRate * outstanding` dominates the floor from month 2 onward); it changes
+  `repaid` only in month 1, by ~₱10.7k (opening `goodAcct` is legitimately 0 before any
+  account has ever closed a month), immaterial to any headline figure.
+- **Account-side delinquency inflow (`pdqAcct`, feeding the `goodAcct`/`blockedAcct` state
+  machine) intentionally still uses `dqInStmt` only, not the combined `dqIn`.** This was not
+  in this milestone's scope and is a judgment call: `pdqAcct` scales TRANSACTING accounts
+  into blocked accounts, and the balance-sourced share has no independent account-level
+  basis to scale against. Revisit only with a Master decision.
+- `fullpayShareByCohort`/`profiles` (cross-sell full-pay share): the formula is unchanged
+  (still `(stmt - dqInStmt - planned) / stmt`, mechanically re-pointed at `dqInStmt` for the
+  same double-count reason as `planned`/`carried`) — the definition itself is Milestone 6
+  scope. **Recorded decision for Milestone 6:** it will BROADEN to non-delinquent, not
+  narrow — a clean-paying revolver (someone carrying and servicing a balance without ever
+  going delinquent) is a strong cross-sell lead for a card issuer, not a disqualified one.
+- **`revDq` reuses the existing six-bucket delinquency cascade, which means a cured
+  balance does not return to `revBal` and is never booked as cash received** — it exits
+  through the same shared `co -> ncl` path as statement-sourced delinquency, implicitly
+  treated as paid off (or converted to EMI) on cure. This is arithmetically consistent (no
+  double-count — confirmed by review) but understates how much of the revolving book
+  persists after a delinquency episode. **Candidate revisit for Milestone 3c or later, NOT
+  a 3b defect.** Do not "fix" this casually on sight — the shared cascade is exactly what
+  guarantees no double-counting, so changing cure behaviour means re-verifying that
+  guarantee, not just re-routing cured pesos back to `revBal`.

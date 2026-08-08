@@ -6,6 +6,10 @@ const DEFAULTS = {
   // product size). PLACEHOLDER values pending real scheme/network calibration.
   ichgDom: 0.0175, ichgIntl: 0.0120, intlShare: 0.06, schemeBps: 0.0013, schemeTxnFee: 1.50,
   floatm: 1.2, dst: 0.0075,
+  // graceDays (Milestone 3b) — days a transactor's spend is funded before repayment, i.e.
+  // the statement/payment grace window. Replaces floatm as the structural basis of floatA;
+  // floatm is retained as a buffer multiplier on top of it (see the floatA comment below).
+  graceDays: 21,
   emiRate: 0.03, convFee: 0.05, t3: 0.45, plannedEmi: 0.10, dPl: 0.04, dCu: 0.12,
   ulOwn: 0.025, ulOpen: 0.04,
   phiC: 0.42, phiE: 0.18, hzC: 0.22, hzE: 0.09, rec: 0.08, recLag: 6,
@@ -21,6 +25,12 @@ const DEFAULTS = {
   grt: 0.05, cit: 0.25,
   fraudOwn: 0.001, fraudOm: 0.004,
   eclDQ: [0.25, 0.45, 0.60, 0.75, 0.85, 0.92], eclEmi: 0.06, eclFloat: 0.01,
+  // eclRev is PLACEHOLDER — stage-1 PFRS 9 coverage on the PERFORMING revolving balance
+  // (revBal after the Milestone 3b delinquency outflow IS the performing balance; the
+  // non-performing share already exits into dq[] and is covered by eclDQ instead). Set
+  // materially higher than eclFloat because a revolving unsecured balance carries more
+  // stage-1 risk than the float, pending real portfolio calibration.
+  eclRev: 0.02,
   lossMult: 1.0,
   // cross-sell (feeder economics)
   premConv: 0.12, premLTV: 38000, premCACavoided: 3500, premDiscount: 0.15,
@@ -133,7 +143,7 @@ function simulate(P, shocks) {
   const out = { billed: M(), billedOm: M(), actives: M(), activesOm: M(), stmt: M(), lossP: M(), dqIn: M(),
     dqTot: M(), co: M(), recov: M(), cureF: M(), cureE: M(), penPool: M(), penColl: M(),
     emiOrig: M(), emiInt: M(), emiPrin: M(), emiDef: M(), emiOut: M(), floatA: M(), assets: M(),
-    revConv: M(), revIchg: M(), revInt: M(), revTot: M(), revBal: M(), revRepaid: M(), revCarried: M(),
+    revConv: M(), revIchg: M(), revInt: M(), revTot: M(), revBal: M(), revRepaid: M(), revCarried: M(), revDq: M(),
     grt: M(), cof: M(), ncl: M(), fraud: M(),
     cac: M(), bureauC: M(), kycC: M(), svcC: M(), txnC: M(), collC: M(), payC: M(), fixC: M(), schemeC: M(), opex: M(),
     pretax: M(), ni: M(), cum: M(), ecl: M(), prov: M(), niStat: M(), cumStat: M(),
@@ -173,8 +183,35 @@ function simulate(P, shocks) {
     const lossP = lossP0 * lossMultT;
     const actShare = openSurv > 0 ? actives / openSurv : 0;   // account-weighted transacting share
     const stmt = billed;
-    let dqIn = lossP / ((1 - P.phiC - P.phiE) + P.phiE * P.dCu);
-    dqIn = Math.max(0, dqIn * (1 + (sh.dqShift || 0)));
+
+    // ---- Total credit exposure basis for dqIn (Milestone 3b) ---------------------------
+    // Through 3a, dqIn was founded on billed volume only, so the revolving balance was
+    // charged nothing on the P&L no matter how large it grew. `opening` (this month's
+    // revolving balance, still carrying LAST month's closing value at this point in the
+    // loop — the account state machine and the revolving block below haven't touched it
+    // yet) is real credit exposure too. Apply the SAME blended, timed-shock-adjusted
+    // unit-loss rate that billed volume gets (lossP / billed) to that opening balance, and
+    // fold the result into the SAME dqIn cascade — one basis, one rate, one inflow, rather
+    // than a second loss mechanism living beside the first. dqIn is split into its
+    // statement-sourced and balance-sourced components (dqInStmt / dqInBal) because
+    // everything downstream that means "share of THIS statement" (planned EMI split, the
+    // transactor/revolver residual split, fullpayShareByCohort, account-side pdqAcct) must
+    // keep subtracting only dqInStmt — subtracting the combined dqIn there would deduct
+    // balance-sourced money from statement volume it was never part of, i.e. double-count
+    // it against dollars that were never billed this month.
+    const opening = revBal;
+    // Guard: if billed falls to 0, lossRateT floors to 0 and dqInBal stops accruing — the
+    // revolving book runs off with no further loss attribution (riskless run-off). Unreachable
+    // from the cockpit UI and realistic demand paths.
+    const lossRateT = billed > 0 ? lossP / billed : 0;   // blended unit-loss rate this month, post timed-shock
+    const lossPBal = opening * lossRateT;
+    const dqDenom = (1 - P.phiC - P.phiE) + P.phiE * P.dCu;
+    let dqInStmt = lossP / dqDenom;
+    let dqInBal = lossPBal / dqDenom;
+    let dqIn = dqInStmt + dqInBal;
+    const dqShiftMult = 1 + (sh.dqShift || 0);
+    dqInStmt *= dqShiftMult; dqInBal *= dqShiftMult; dqIn *= dqShiftMult;
+    if (dqIn < 0) { dqIn = 0; dqInStmt = 0; dqInBal = 0; }   // mirrors the old Math.max(0, ...) floor
 
     // Cure hazards, time-varying under the timed shock. Suppressing cures IS the mechanism by which
     // blocked customers exit permanently: fewer recover, the rest age through to charge-off.
@@ -182,7 +219,18 @@ function simulate(P, shocks) {
     const hzCt = P.hzC * (TS ? TS.cureMult[t - 1] : 1);
     const hzEt = P.hzE * (TS ? TS.cureMult[t - 1] : 1);
 
-    // delinquency aging
+    // ---- Delinquency aging (Milestone 3b: dqIn now carries the balance-sourced share too) ----
+    // No new P&L term is added here and nothing is double-counted: dqIn (statement- +
+    // balance-sourced) is the ONLY money entering dq[0]. It ages through the existing six
+    // buckets exactly as before and charges off via the existing co -> ncl = co - recov +
+    // emiDef path below. The balance-sourced peso leaves revBal exactly once (as revDq, in
+    // the revolving block further down) and enters dq[] exactly once (right here) — one
+    // peso, one inflow, one eventual charge-off, AT DEFAULTS and across the cockpit-reachable
+    // parameter range. This is NOT an unconditional guarantee: revDq (below) clamps the
+    // outflow from revBal to revBalPre, so under extreme parameters where dqInBal exceeds
+    // revBalPre, the clamp binds — more money enters dq[] here than actually leaves revBal,
+    // and the one-peso identity degrades into a phantom loss. Unreachable from the cockpit
+    // UI, Monte Carlo, or realistic demand paths.
     const dqPrevTot = dq.reduce((a, b) => a + b, 0);
     const co = dq[5] * (1 - hzCt - hzEt);
     const cureF = dqPrevTot * hzCt, cureE = dqPrevTot * hzEt;
@@ -197,8 +245,8 @@ function simulate(P, shocks) {
     coHist.push(co);
     const recov = t > P.recLag ? coHist[t - 1 - P.recLag] * P.rec : 0;
 
-    // EMI
-    const planned = (stmt - dqIn) * P.plannedEmi;
+    // EMI — planned splits off the STATEMENT only, so it must use dqInStmt (see comment above).
+    const planned = (stmt - dqInStmt) * P.plannedEmi;
     const emiOrig = (planned + cureE) * (1 + P.convFee);
     const dBlend = (planned + cureE) > 0 ? (P.dPl * planned + P.dCu * cureE) / (planned + cureE) : P.dPl;
     emiOrigHist.push(emiOrig); dBlendHist.push(dBlend); emiOrigNetHist.push(emiOrig * (1 - dBlend));
@@ -209,35 +257,43 @@ function simulate(P, shocks) {
     if (t - 3 >= 1) emiDef += (1 - P.t3) * emiOrigHist[t - 4] * dBlendHist[t - 4];
     emiOut = Math.max(0, emiOut + emiOrig - emiPrin - emiDef);
 
-    // ---- Revolving balance (Milestone 3a) ----------------------------------------------
-    // The statement already splits three ways in this engine: dqIn goes to the delinquency
-    // machinery, planned goes to the EMI sub-book, and the residual (stmt - dqIn - planned)
-    // was previously assumed paid in full. The revolve split applies ONLY to that residual,
-    // so no peso is counted twice: (1 - revolveRate) of the residual is the transactor share,
-    // paid in full, generating no interest. Interest capitalizes (joins the balance) and is
-    // itself subject to the payment split — this is how PH card billing works. Minimum
-    // payment is respected: repaid >= minPay, where minPay is
-    // max(minPayRate * outstanding, per-account floor) bounded by outstanding. minPayFloor is
-    // a per-account peso amount in a portfolio-level model, so it is scaled by
-    // actives * revolveRate (the revolving account count), not by all actives. coFromRev is
-    // an INTERIM proxy: the revolving book is written down at the portfolio's current
-    // statement charge-off intensity (co / stmt). It is a balance-side write-off only — it
-    // books NO new P&L cost, because the existing co/ncl machinery already books that loss;
-    // it will be replaced in Milestone 3b when dqIn is re-founded on balance. Interest is not
-    // accrued on charged-off balances because coFromRev removes balance at the close of
-    // month t, before month t+1 accrues. The floatA/revBal funding overlap and revolver ECL
-    // are deliberately deferred to Milestone 3b — revBal enters assets (and cof) but not ecl.
-    const opening = revBal;
+    // ---- Revolving balance (Milestone 3b) -----------------------------------------------
+    // The statement still splits three ways: dqInStmt to delinquency, planned to the EMI
+    // sub-book, and the residual (stmt - dqInStmt - planned) either paid in full (transactor)
+    // or carried (revolver) per revolveRate — unchanged from 3a. Interest capitalizes (joins
+    // the balance) and is itself subject to the payment split, matching PH card billing.
+    // Minimum payment is respected: repaid >= minPay, where minPay is max(minPayRate *
+    // outstanding, per-account floor) bounded by outstanding. minPayFloor is a per-account
+    // peso amount, so it is scaled by revolverAccts — the OPENING (prior month's closing)
+    // goodAcct * revolveRate (Milestone 3b, item 5): actives (3a's basis) is only the
+    // TRANSACTING share and undercounts accounts that carry a balance without transacting
+    // this month. goodAcct is used here, before the account state machine (further down
+    // this loop) overwrites it for month t — at this point it still holds the month t-1
+    // closing value, which is what "opening" means.
+    //
+    // Balance-sourced delinquency: dqInBal pesos of the OPENING balance already entered
+    // dq[0] above. revDq removes that same money from revBal — never re-derived, published
+    // as its own output array — guarded so it can never exceed what's left after this
+    // month's repayment, and revBal is floored at 0 as a second, redundant safety net.
+    //
+    // Interest-reversal decision (deliberate, not implicit): interest accrued this month
+    // (intBilled) is recognized as revenue this month regardless of whether the principal it
+    // capitalizes into later goes delinquent. It is NOT reversed out of revenue retroactively.
+    // Instead, because dqInBal is drawn from the OPENING balance (before this month's
+    // interest/carry/repayment), any interest capitalized THIS month that is never collected
+    // becomes part of the exposure base for a FUTURE month's dqInBal draw, ages through dq[],
+    // and is written off via the existing co/ncl path then — the same treatment as principal.
+    // This was chosen over revenue reversal because it requires no new mechanism: the same
+    // single cascade that already prices statement risk prices balance risk, one month lagged.
     const intBilled = opening * P.apr;
-    const carried = (stmt - dqIn - planned) * P.revolveRate;
+    const carried = (stmt - dqInStmt - planned) * P.revolveRate;
     const outstanding = opening + intBilled + carried;
-    const revolverAccts = actives * P.revolveRate;
+    const revolverAccts = goodAcct * P.revolveRate;
     const minPay = Math.min(outstanding, Math.max(P.minPayRate * outstanding, revolverAccts * P.minPayFloor));
     const repaid = Math.min(outstanding, Math.max(minPay, P.payRate * outstanding));
     const revBalPre = outstanding - repaid;
-    const coRate = stmt > 0 ? Math.min(1, Math.max(0, co / stmt)) : 0;
-    const coFromRev = revBalPre * coRate;
-    revBal = revBalPre - coFromRev;
+    const revDq = Math.min(revBalPre, Math.max(0, dqInBal));
+    revBal = Math.max(0, revBalPre - revDq);
     const revInt = intBilled;
     const revRepaid = repaid;
     const revCarried = carried;
@@ -248,7 +304,21 @@ function simulate(P, shocks) {
     const revTot = revConv + revIchg + emiInt + penColl + revInt;
 
     // assets & costs
-    const floatA = stmt * P.floatm;
+    // ---- Float / funding (Milestone 3b) --------------------------------------------------
+    // floatA previously funded the WHOLE statement (stmt * floatm) for a flat floatm months,
+    // overlapping with revBal once 3a added it as its own persistent, compounding funded
+    // stock. Now floatA funds ONLY the transactor leg (the residual not going to dq/EMI/
+    // revolve) — the revolver leg's funding need lives in revBal instead, so it is not
+    // double-counted. graceDays (new, Milestone 3b) is the structural basis: transactors are
+    // funded across the statement's grace window, graceDays/30 months (30-day-month
+    // convention, consistent with this engine's monthly granularity). floatm is NOT dropped —
+    // it is kept as a buffer multiplier on top of the grace window (settlement slack, early/
+    // late payers), reconciling its role rather than silently retiring an existing DEFAULTS
+    // key that Excel builder rows still reference.
+    const transactorAmt = (stmt - dqInStmt - planned) * (1 - P.revolveRate);
+    // floatA can go negative under an extreme lossMult (dqInStmt + planned exceeding stmt) —
+    // unreachable from the cockpit UI and realistic demand paths.
+    const floatA = transactorAmt * (P.graceDays / 30) * P.floatm;
     const dqTot = dq.reduce((a, b) => a + b, 0);
     const assets = floatA + dqTot + emiOut + revBal;
     const cof = assets * P.buf * P.cof / 12;
@@ -265,7 +335,10 @@ function simulate(P, shocks) {
     const grt = revTot * P.grt;
     const pretax = revTot - grt - cof - ncl - fraud - opex;
     const ni = pretax - Math.max(pretax, 0) * P.cit;
-    const ecl = dq.reduce((a, b, k) => a + b * P.eclDQ[k], 0) + emiOut * P.eclEmi + floatA * P.eclFloat;
+    // eclRev (Milestone 3b, PLACEHOLDER coverage rate): revBal at this point is the
+    // PERFORMING balance — the delinquent share already exited into dq[] above (see revDq)
+    // and is covered by eclDQ instead, so this is not double-provisioning the same peso.
+    const ecl = dq.reduce((a, b, k) => a + b * P.eclDQ[k], 0) + emiOut * P.eclEmi + floatA * P.eclFloat + revBal * P.eclRev;
     const prov = ncl + ecl - eclPrev; eclPrev = ecl;
     const ptS = revTot - grt - cof - prov - fraud - opex;
     const niStat = ptS - Math.max(ptS, 0) * P.cit;
@@ -273,8 +346,14 @@ function simulate(P, shocks) {
     const i = t - 1;
 
     // ---- account-level net-active state machine ----
-    // delinquency inflow rate per transacting account = share of statement volume going delinquent
-    const pdqAcct = stmt > 0 ? dqIn / stmt : 0;
+    // delinquency inflow rate per transacting account = share of statement volume going delinquent.
+    // Deliberately uses dqInStmt, not the combined dqIn (Milestone 3b): this rate scales
+    // TRANSACTING accounts (transactingPre, this month's billed population) into blocked
+    // accounts, so the numerator must stay statement-sourced too — the balance-sourced share
+    // has no independent account-level basis here and is left to the money-side cascade only
+    // (see item 5's revolverAccts for the account-side treatment of the revolving book). Not
+    // in the Milestone 3b brief's scope; flagged in the report as a judgment call.
+    const pdqAcct = stmt > 0 ? dqInStmt / stmt : 0;
     const transactingPre = goodAcct * actShare;              // transacting good-standing accounts (billing)
     const inflowAcct = transactingPre * pdqAcct;             // accounts that miss payment this month -> blocked
     const blkPrev = blkAcct.reduce((a, b) => a + b, 0);
@@ -306,7 +385,7 @@ function simulate(P, shocks) {
     out.emiOrig[i] = emiOrig; out.emiInt[i] = emiInt; out.emiPrin[i] = emiPrin; out.emiDef[i] = emiDef; out.emiOut[i] = emiOut;
     out.floatA[i] = floatA; out.assets[i] = assets;
     out.revConv[i] = revConv; out.revIchg[i] = revIchg; out.revInt[i] = revInt; out.revTot[i] = revTot;
-    out.revBal[i] = revBal; out.revRepaid[i] = revRepaid; out.revCarried[i] = revCarried;
+    out.revBal[i] = revBal; out.revRepaid[i] = revRepaid; out.revCarried[i] = revCarried; out.revDq[i] = revDq;
     out.grt[i] = grt; out.cof[i] = cof; out.ncl[i] = ncl; out.fraud[i] = fraud;
     out.cac[i] = cac; out.bureauC[i] = bureauC; out.kycC[i] = kycC; out.svcC[i] = svcC; out.txnC[i] = txnC;
     out.collC[i] = collC; out.payC[i] = payC; out.fixC[i] = fixC; out.schemeC[i] = schemeC; out.opex[i] = opex;
@@ -314,8 +393,12 @@ function simulate(P, shocks) {
     out.cumOp[i] = (i ? out.cumOp[i - 1] : 0) + pretax;
     out.ecl[i] = ecl; out.prov[i] = prov; out.niStat[i] = niStat; out.cumStat[i] = (i ? out.cumStat[i - 1] : 0) + niStat;
     out.unitLoss[i] = billed > 0 ? lossP / billed : 0;
-    // cross-sell-ready: accounts aged >=6, weighted by full-pay share of statements
-    fullpayShareByCohort[t - 1] = stmt > 0 ? (stmt - dqIn - planned) / stmt : 0;
+    // cross-sell-ready: accounts aged >=6, weighted by full-pay share of statements.
+    // Uses dqInStmt (Milestone 3b), not the combined dqIn — this is "share of THIS
+    // statement", same reason as `planned`/`carried` above. Definition otherwise unchanged
+    // (Milestone 6 scope); see CLAUDE.md Milestone 3b state for the recorded broadening
+    // decision.
+    fullpayShareByCohort[t - 1] = stmt > 0 ? (stmt - dqInStmt - planned) / stmt : 0;
     let prof = 0;
     for (let v = 1; v <= t - 6; v++) prof += tot[v - 1] * Math.pow(1 - churn, Math.max(0, t - v + 1 - P.churnStart)) * fullpayShareByCohort[v - 1];
     out.profiles[i] = prof;

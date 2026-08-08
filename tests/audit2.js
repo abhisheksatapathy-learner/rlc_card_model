@@ -50,11 +50,14 @@ approx(hiIchg.revIchg[last]>r.revIchg[last]?1:0,1,0,'higher ichgDom -> higher re
 const hiLoss=simulate(Object.assign({},DEFAULTS,{lossMult:2}));
 approx(hiLoss.ncl[last]>r.ncl[last]?1:0,1,0,'higher loss mult -> higher NCL');
 approx(hiLoss.cum[last]<r.cum[last]?1:0,1,0,'higher losses -> lower cumulative profit');
-// apr is overridden past aprCap here purely to exercise engine monotonicity — DEFAULTS itself
-// must never exceed aprCap (see audit.js TEST 10's BSP Circular 1165 assertion).
-const hiApr=simulate(Object.assign({},DEFAULTS,{apr:0.05}));
-approx(hiApr.revInt[last]>r.revInt[last]?1:0,1,0,'higher apr -> higher revInt at M36');
-approx(hiApr.cum[last]>r.cum[last]?1:0,1,0,'higher apr -> higher cumulative profit at M36');
+// DEFAULTS.apr already sits AT aprCap (the BSP Circular 1165 ceiling) — no legal value is
+// higher, so monotonicity is tested the other direction: build a LEGAL run below the cap
+// (loApr) and assert DEFAULTS (at the cap) is higher, rather than constructing an illegal
+// apr above the cap (see audit.js TEST 10's BSP Circular 1165 assertion — no test anywhere
+// may instantiate apr > aprCap, even synthetically).
+const loApr=simulate(Object.assign({},DEFAULTS,{apr:0.015}));
+approx(r.revInt[last]>loApr.revInt[last]?1:0,1,0,'higher apr (DEFAULTS at cap) -> higher revInt at M36 than a legal lower-apr run');
+approx(r.cum[last]>loApr.cum[last]?1:0,1,0,'higher apr (DEFAULTS at cap) -> higher cumulative profit at M36 than a legal lower-apr run');
 const hiRevolve=simulate(Object.assign({},DEFAULTS,{revolveRate:0.6}));
 approx(hiRevolve.revBal[last]>r.revBal[last]?1:0,1,0,'higher revolveRate -> higher revBal at M36');
 

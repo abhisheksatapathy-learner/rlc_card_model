@@ -164,7 +164,7 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
     keys = ["billed", "billedOm", "actives", "activesOm", "stmt", "lossP", "dqIn", "dqTot",
             "co", "recov", "cureF", "cureE", "penPool", "penColl",
             "emiOrig", "emiInt", "emiPrin", "emiDef", "emiOut", "floatA", "assets",
-            "revConv", "revIchg", "revInt", "revTot", "revBal", "revRepaid", "revCarried",
+            "revConv", "revIchg", "revInt", "revTot", "revBal", "revRepaid", "revCarried", "revDq",
             "grt", "cof", "ncl", "fraud",
             "cac", "bureauC", "kycC", "svcC", "txnC", "collC", "payC", "fixC", "schemeC", "opex",
             "pretax", "ni", "cum", "ecl", "prov", "niStat", "cumStat", "cumOp",
@@ -211,8 +211,40 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         actShare = actives / openSurv if openSurv > 0 else 0.0
 
         stmt = billed
-        dqIn = lossP / ((1 - P["phiC"] - P["phiE"]) + P["phiE"] * P["dCu"])
-        dqIn = max(0.0, dqIn * (1 + ov.dq_shift))
+
+        # ---- Total credit exposure basis for dqIn (Milestone 3b) -----------------------
+        # Through 3a, dqIn was founded on billed volume only, so the revolving balance was
+        # charged nothing on the P&L no matter how large it grew. `opening` (this month's
+        # revolving balance, still carrying LAST month's closing value at this point in the
+        # loop — the account state machine and the revolving block below haven't touched it
+        # yet) is real credit exposure too. Apply the SAME blended, timed-shock-adjusted
+        # unit-loss rate that billed volume gets (lossP / billed) to that opening balance,
+        # and fold the result into the SAME dqIn cascade — one basis, one rate, one inflow,
+        # rather than a second loss mechanism living beside the first. dqIn is split into
+        # its statement-sourced and balance-sourced components (dqInStmt / dqInBal) because
+        # everything downstream that means "share of THIS statement" (planned EMI split, the
+        # transactor/revolver residual split, fullpayShareByCohort, account-side pdqAcct)
+        # must keep subtracting only dqInStmt — subtracting the combined dqIn there would
+        # deduct balance-sourced money from statement volume it was never part of, i.e.
+        # double-count it against dollars that were never billed this month.
+        opening = revBal
+        # Guard: if billed falls to 0, lossRateT floors to 0 and dqInBal stops accruing — the
+        # revolving book runs off with no further loss attribution (riskless run-off).
+        # Unreachable from the cockpit UI and realistic demand paths.
+        lossRateT = lossP / billed if billed > 0 else 0.0   # blended unit-loss rate this month, post timed-shock
+        lossPBal = opening * lossRateT
+        dqDenom = (1 - P["phiC"] - P["phiE"]) + P["phiE"] * P["dCu"]
+        dqInStmt = lossP / dqDenom
+        dqInBal = lossPBal / dqDenom
+        dqIn = dqInStmt + dqInBal
+        dqShiftMult = 1 + ov.dq_shift
+        dqInStmt *= dqShiftMult
+        dqInBal *= dqShiftMult
+        dqIn *= dqShiftMult
+        if dqIn < 0:   # mirrors the old max(0.0, ...) floor
+            dqIn = 0.0
+            dqInStmt = 0.0
+            dqInBal = 0.0
 
         # Cure hazards, time-varying under the timed shock. Suppressing cures is how blocked
         # customers exit permanently: fewer recover, the rest age through to charge-off.
@@ -220,7 +252,18 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         hzCt = P["hzC"] * (TS["cureMult"][i] if TS else 1.0)
         hzEt = P["hzE"] * (TS["cureMult"][i] if TS else 1.0)
 
-        # delinquency buckets
+        # ---- Delinquency buckets (Milestone 3b: dqIn carries the balance-sourced share too) ----
+        # No new P&L term is added here and nothing is double-counted: dqIn (statement- +
+        # balance-sourced) is the ONLY money entering dq[0]. It ages through the existing six
+        # buckets exactly as before and charges off via the existing co -> ncl = co - recov +
+        # emiDef path below. The balance-sourced peso leaves revBal exactly once (as revDq,
+        # in the revolving block further down) and enters dq[] exactly once (right here) —
+        # one peso, one inflow, one eventual charge-off, AT DEFAULTS and across the
+        # cockpit-reachable parameter range. This is NOT an unconditional guarantee: revDq
+        # (below) clamps the outflow from revBal to revBalPre, so under extreme parameters
+        # where dqInBal exceeds revBalPre, the clamp binds — more money enters dq[] here than
+        # actually leaves revBal, and the one-peso identity degrades into a phantom loss.
+        # Unreachable from the cockpit UI, Monte Carlo, or realistic demand paths.
         blkPrevBal = sum(dq)
         co = dq[5] * (1 - hzCt - hzEt)
         cureF = blkPrevBal * hzCt
@@ -238,8 +281,8 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         coHist.append(co)
         recov = coHist[t - 1 - P["recLag"]] * P["rec"] if t > P["recLag"] else 0.0
 
-        # EMI
-        planned = (stmt - dqIn) * P["plannedEmi"]
+        # EMI — planned splits off the STATEMENT only, so it must use dqInStmt (see comment above).
+        planned = (stmt - dqInStmt) * P["plannedEmi"]
         emiOrig = (planned + cureE) * (1 + P["convFee"])
         dBlend = (P["dPl"] * planned + P["dCu"] * cureE) / (planned + cureE) if (planned + cureE) > 0 else P["dPl"]
         emiOrigHist.append(emiOrig); dBlendHist.append(dBlend); emiOrigNetHist.append(emiOrig * (1 - dBlend))
@@ -255,37 +298,45 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
             emiDef += (1 - P["t3"]) * emiOrigHist[t - 4] * dBlendHist[t - 4]
         emiOut = max(0.0, emiOut + emiOrig - emiPrin - emiDef)
 
-        # ---- Revolving balance (Milestone 3a) ------------------------------------------
-        # The statement already splits three ways in this engine: dqIn goes to the
-        # delinquency machinery, planned goes to the EMI sub-book, and the residual
-        # (stmt - dqIn - planned) was previously assumed paid in full. The revolve split
-        # applies ONLY to that residual, so no peso is counted twice: (1 - revolveRate) of
-        # the residual is the transactor share, paid in full, generating no interest.
-        # Interest capitalizes (joins the balance) and is itself subject to the payment
-        # split — this is how PH card billing works. Minimum payment is respected:
-        # repaid >= minPay, where minPay is max(minPayRate * outstanding, per-account
-        # floor) bounded by outstanding. minPayFloor is a per-account peso amount in a
-        # portfolio-level model, so it is scaled by actives * revolveRate (the revolving
-        # account count), not by all actives. coFromRev is an INTERIM proxy: the revolving
-        # book is written down at the portfolio's current statement charge-off intensity
-        # (co / stmt). It is a balance-side write-off only — it books NO new P&L cost,
-        # because the existing co/ncl machinery already books that loss; it will be
-        # replaced in Milestone 3b when dqIn is re-founded on balance. Interest is not
-        # accrued on charged-off balances because coFromRev removes balance at the close of
-        # month t, before month t+1 accrues. The floatA/revBal funding overlap and revolver
-        # ECL are deliberately deferred to Milestone 3b — revBal enters assets (and cof)
-        # but not ecl.
-        opening = revBal
+        # ---- Revolving balance (Milestone 3b) -------------------------------------------
+        # The statement still splits three ways: dqInStmt to delinquency, planned to the EMI
+        # sub-book, and the residual (stmt - dqInStmt - planned) either paid in full
+        # (transactor) or carried (revolver) per revolveRate — unchanged from 3a. Interest
+        # capitalizes (joins the balance) and is itself subject to the payment split,
+        # matching PH card billing. Minimum payment is respected: repaid >= minPay, where
+        # minPay is max(minPayRate * outstanding, per-account floor) bounded by outstanding.
+        # minPayFloor is a per-account peso amount, so it is scaled by revolverAccts — the
+        # OPENING (prior month's closing) goodAcct * revolveRate (Milestone 3b, item 5):
+        # actives (3a's basis) is only the TRANSACTING share and undercounts accounts that
+        # carry a balance without transacting this month. goodAcct is used here, before the
+        # account state machine (further down this loop) overwrites it for month t — at this
+        # point it still holds the month t-1 closing value, which is what "opening" means.
+        #
+        # Balance-sourced delinquency: dqInBal pesos of the OPENING balance already entered
+        # dq[0] above. revDq removes that same money from revBal — never re-derived,
+        # published as its own output array — guarded so it can never exceed what's left
+        # after this month's repayment, and revBal is floored at 0 as a second, redundant
+        # safety net.
+        #
+        # Interest-reversal decision (deliberate, not implicit): interest accrued this month
+        # (intBilled) is recognized as revenue this month regardless of whether the principal
+        # it capitalizes into later goes delinquent. It is NOT reversed out of revenue
+        # retroactively. Instead, because dqInBal is drawn from the OPENING balance (before
+        # this month's interest/carry/repayment), any interest capitalized THIS month that is
+        # never collected becomes part of the exposure base for a FUTURE month's dqInBal
+        # draw, ages through dq[], and is written off via the existing co/ncl path then — the
+        # same treatment as principal. This was chosen over revenue reversal because it
+        # requires no new mechanism: the same single cascade that already prices statement
+        # risk prices balance risk, one month lagged.
         intBilled = opening * P["apr"]
-        carried = (stmt - dqIn - planned) * P["revolveRate"]
+        carried = (stmt - dqInStmt - planned) * P["revolveRate"]
         outstanding = opening + intBilled + carried
-        revolverAccts = actives * P["revolveRate"]
+        revolverAccts = goodAcct * P["revolveRate"]
         minPay = min(outstanding, max(P["minPayRate"] * outstanding, revolverAccts * P["minPayFloor"]))
         repaid = min(outstanding, max(minPay, P["payRate"] * outstanding))
         revBalPre = outstanding - repaid
-        coRate = min(1.0, max(0.0, co / stmt)) if stmt > 0 else 0.0
-        coFromRev = revBalPre * coRate
-        revBal = revBalPre - coFromRev
+        revDq = min(revBalPre, max(0.0, dqInBal))
+        revBal = max(0.0, revBalPre - revDq)
         revInt = intBilled
         revRepaid = repaid
         revCarried = carried
@@ -295,7 +346,22 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         revIchg = billed * ((1 - P["intlShare"]) * P["ichgDom"] + P["intlShare"] * P["ichgIntl"])
         revTot = revConv + revIchg + emiInt + penColl + revInt
 
-        floatA = stmt * P["floatm"]
+        # ---- Float / funding (Milestone 3b) ---------------------------------------------
+        # floatA previously funded the WHOLE statement (stmt * floatm) for a flat floatm
+        # months, overlapping with revBal once 3a added it as its own persistent,
+        # compounding funded stock. Now floatA funds ONLY the transactor leg (the residual
+        # not going to dq/EMI/revolve) — the revolver leg's funding need lives in revBal
+        # instead, so it is not double-counted. graceDays (new, Milestone 3b) is the
+        # structural basis: transactors are funded across the statement's grace window,
+        # graceDays/30 months (30-day-month convention, consistent with this engine's
+        # monthly granularity). floatm is NOT dropped — it is kept as a buffer multiplier on
+        # top of the grace window (settlement slack, early/late payers), reconciling its role
+        # rather than silently retiring an existing DEFAULTS key that Excel builder rows
+        # still reference.
+        transactorAmt = (stmt - dqInStmt - planned) * (1 - P["revolveRate"])
+        # floatA can go negative under an extreme lossMult (dqInStmt + planned exceeding stmt)
+        # — unreachable from the cockpit UI and realistic demand paths.
+        floatA = transactorAmt * (P["graceDays"] / 30) * P["floatm"]
         dqTot = sum(dq)
         assets = floatA + dqTot + emiOut + revBal
         cof = assets * P["buf"] * P["cof"] / 12
@@ -314,15 +380,28 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         grt = revTot * P["grt"]
         pretax = revTot - grt - cof - ncl - fraud - opex
         ni = pretax - max(pretax, 0) * P["cit"]
+        # eclRev (Milestone 3b, PLACEHOLDER coverage rate): revBal at this point is the
+        # PERFORMING balance — the delinquent share already exited into dq[] above (see
+        # revDq) and is covered by eclDQ instead, so this is not double-provisioning the
+        # same peso.
         ecl = (dq[0] * P["eclDQ"][0] + dq[1] * P["eclDQ"][1] + dq[2] * P["eclDQ"][2] + dq[3] * P["eclDQ"][3] +
-               dq[4] * P["eclDQ"][4] + dq[5] * P["eclDQ"][5] + emiOut * P["eclEmi"] + floatA * P["eclFloat"])
+               dq[4] * P["eclDQ"][4] + dq[5] * P["eclDQ"][5] + emiOut * P["eclEmi"] + floatA * P["eclFloat"] +
+               revBal * P["eclRev"])
         prov = ncl + ecl - eclPrev
         eclPrev = ecl
         ptS = revTot - grt - cof - prov - fraud - opex
         niStat = ptS - max(ptS, 0) * P["cit"]
 
         # ---- account state machine ----
-        pdqAcct = dqIn / stmt if stmt > 0 else 0.0
+        # delinquency inflow rate per transacting account = share of statement volume going
+        # delinquent. Deliberately uses dqInStmt, not the combined dqIn (Milestone 3b): this
+        # rate scales TRANSACTING accounts (transactingPre, this month's billed population)
+        # into blocked accounts, so the numerator must stay statement-sourced too — the
+        # balance-sourced share has no independent account-level basis here and is left to
+        # the money-side cascade only (see revolverAccts above for the account-side
+        # treatment of the revolving book). Not in the Milestone 3b brief's scope; flagged
+        # in the report as a judgment call.
+        pdqAcct = dqInStmt / stmt if stmt > 0 else 0.0
         transactingPre = goodAcct * actShare
         inflowAcct = transactingPre * pdqAcct
         blkPrev = sum(blkAcct)
@@ -339,8 +418,11 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         blocked = sum(blkAcct)
         netActive = goodAcct * actShare
 
-        # profiles: accounts aged >= 6 weighted by full-pay share
-        fullpayShareByCohort[t - 1] = (stmt - dqIn - planned) / stmt if stmt > 0 else 0.0
+        # profiles: accounts aged >= 6 weighted by full-pay share. Uses dqInStmt
+        # (Milestone 3b), not the combined dqIn — this is "share of THIS statement", same
+        # reason as `planned`/`carried` above. Definition otherwise unchanged (Milestone 6
+        # scope); see CLAUDE.md Milestone 3b state for the recorded broadening decision.
+        fullpayShareByCohort[t - 1] = (stmt - dqInStmt - planned) / stmt if stmt > 0 else 0.0
         prof = 0.0
         for v in range(1, t - 5):
             prof += tot[v - 1] * (1 - churn) ** max(0, t - v + 1 - P["churnStart"]) * fullpayShareByCohort[v - 1]
@@ -351,7 +433,7 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
                     penPool=penPool, penColl=penColl, emiOrig=emiOrig, emiInt=emiInt, emiPrin=emiPrin,
                     emiDef=emiDef, emiOut=emiOut, floatA=floatA, assets=assets, revConv=revConv,
                     revIchg=revIchg, revInt=revInt, revTot=revTot, revBal=revBal, revRepaid=revRepaid,
-                    revCarried=revCarried, grt=grt, cof=cof, ncl=ncl, fraud=fraud, cac=cac,
+                    revCarried=revCarried, revDq=revDq, grt=grt, cof=cof, ncl=ncl, fraud=fraud, cac=cac,
                     bureauC=bureauC, kycC=kycC, svcC=svcC, txnC=txnC, collC=collC, payC=payC, fixC=fixC,
                     schemeC=schemeC,
                     opex=opex, pretax=pretax, ni=ni, ecl=ecl, prov=prov, niStat=niStat, profiles=prof,
