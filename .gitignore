@@ -19,3 +19,8 @@ Thumbs.db
 *.swp
 .idea/
 .vscode/
+
+# Claude local runtime (agent memory and handoffs)
+.claude/agent-memory-local/
+.claude/handoffs-local/
+.claude/settings.local*.disabled
