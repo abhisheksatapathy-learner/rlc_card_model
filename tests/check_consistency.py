@@ -37,8 +37,9 @@ fails: list[str] = []
 # must be declared here — an explicit, named, commented decision, never a silent
 # filter. Adding a new output should force a conscious choice.
 #
-# Discovered asymmetry as of Milestone 1: NONE. Both engines return the same 59
-# array keys, so both allowlists are empty. Documented candidates that do NOT apply:
+# Discovered asymmetry: NONE. Both engines return the same 69 array keys (Milestone 5b
+# package a: EMI deleted, dropped from 75), so both allowlists are empty. Documented
+# candidates that do NOT apply:
 #   * shk* arrays are timed-shock diagnostics that appear only when a `shocks`
 #     argument is passed to simulate(). With DEFAULTS neither engine emits them, so
 #     they never enter this comparison. (Timed shock stays OFF by default — see the

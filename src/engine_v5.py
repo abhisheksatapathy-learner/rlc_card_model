@@ -2,8 +2,11 @@
 RLC Engine v5 — Python port of the audited model.js (portfolio model).
 ======================================================================
 Line-for-line equivalent of model.js. Same six-stage funnel, ramp-in timing,
-delinquency buckets, EMI schedule, dual-basis P&L, and the account-level
-net-active state machine (good-standing <-> blocked, churn only on good-standing).
+delinquency buckets, dual-basis P&L, and the account-level net-active state
+machine (good-standing <-> blocked, churn only on good-standing). EMI
+("equated monthly instalment" conversion) was REMOVED in Milestone 5b package
+a — a relic of the RLC revolving-digital-credit fork with no place in a
+physical credit-card model. See docs/project-milestones.md.
 
 Verified to reproduce js_reference.json (the audited JS output) to <1e-4.
 
@@ -78,24 +81,6 @@ def load_params(path=None) -> dict:
         return json.load(f)
 
 
-def emi_sched(rate: float, tenor: int):
-    """Reducing-balance annuity per unit principal -> (interest[6], principal[6])."""
-    pay = rate / (1 - (1 + rate) ** -tenor)
-    bal = 1.0
-    ints, prins = [], []
-    for k in range(6):
-        if k < tenor:
-            i = bal * rate
-            p = pay - i
-            ints.append(i)
-            prins.append(p)
-            bal -= p
-        else:
-            ints.append(0.0)
-            prins.append(0.0)
-    return ints, prins
-
-
 def shock_w(t: int, start: int, onset: int, hold: int, recov: int) -> float:
     """Generic shock intensity in [0,1]: 0 before start, ramp over `onset`, 1 for `hold`,
     decay to 0 over `recov`, 0 after. Mirrors shockW() in model.js exactly."""
@@ -162,11 +147,6 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
     TS = build_timed(ov.timed, T)
     churn = P["churn"] * ov.churn_multiplier
 
-    s3i, s3p = emi_sched(P["emiRate"], 3)
-    s6i, s6p = emi_sched(P["emiRate"], 6)
-    bInt = [P["t3"] * s3i[k] + (1 - P["t3"]) * s6i[k] for k in range(6)]
-    bPrin = [P["t3"] * s3p[k] + (1 - P["t3"]) * s6p[k] for k in range(6)]
-
     # ---- originations: two finite pools worked through with ramp-in ----
     poolOwn = P["baseOwn"] * P["owApply"] * P["owKyc"] * P["owCredit"] * P["owApprove"] * P["owActivate"]
     poolOm = P["baseOm"] * P["omApply"] * P["omKyc"] * P["omCredit"] * P["omApprove"] * P["omActivate"]
@@ -208,9 +188,9 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
 
     keys = ["billed", "billedOm", "actives", "activesOm", "stmt", "lossP", "dqIn", "dqTot",
             "co", "recov", "cureF", "cureE", "penPool", "penColl",
-            "emiOrig", "emiInt", "emiPrin", "emiDef", "emiOut", "floatA", "assets",
-            "revConv", "revIchg", "revInt", "revTot", "revBal", "revRepaid", "revCarried", "revDq",
-            "grt", "cof", "ncl", "fraud", "rwd",
+            "floatA", "assets",
+            "revIchg", "revInt", "revTot", "revBal", "revRepaid", "revCarried", "revDq",
+            "grt", "cof", "ncl", "fraud", "rwd", "annFeeRev",
             "cac", "bureauC", "kycC", "svcC", "txnC", "collC", "payC", "fixC", "schemeC", "opex",
             "pretax", "ni", "cum", "ecl", "prov", "niStat", "cumStat", "cumOp",
             "profiles", "unitLoss", "grossAdd", "netActive", "blockedAcct", "goodAcct",
@@ -228,9 +208,8 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
 
     dq = [0.0] * 6
     penPool = 0.0
-    emiOut = 0.0
     eclPrev = 0.0
-    emiOrigNetHist, emiOrigHist, dBlendHist, coHist = [], [], [], []
+    coHist = []
     fullpayShareByCohort = np.zeros(T)
 
     goodAcct = 0.0
@@ -247,7 +226,7 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         i = t - 1
         demandT = (ov.demand_path[i] if ov.demand_path is not None else 1.0) * P["demand"] * \
             (TS["demandMult"][i] if TS else 1.0)
-        billed = billedOm = actives = activesOm = lossP0 = openSurv = 0.0
+        billed = billedOm = actives = activesOm = lossP0 = openSurv = annFeeRev = 0.0
         for v in range(1, t + 1):
             age = t - v + 1
             surv = (1 - churn) ** max(0, age - P["churnStart"])
@@ -257,6 +236,22 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
                 mat[age - 1] * cal[t - 1]
             billed += b; actives += a; lossP0 += b * ulC0; openSurv += tot[v - 1] * surv
             billedOm += b * (1 - ownShare[v - 1]); activesOm += a * (1 - ownShare[v - 1])
+            # ---- Annual fee (Milestone 7) — charged ONCE per vintage at each 12-month
+            # account-age anniversary (12, 24, 36), i.e. NOT at origination (age 1) — mirrors
+            # the sourced first-year-waiver pattern common across PH issuers (see
+            # docs/research/ph-card-annual-fees.md and model.js DEFAULTS comment) and is the
+            # billing timing the task brief specifies. Population base is tot[v-1]*surv — the
+            # SAME vintage-level, churn-survived account count already computed above for `a`,
+            # but WITHOUT the further act[] dampening: a stock fee billed on every account
+            # still on the books, not a usage fee scaled by transacting activity. Deliberately
+            # does NOT exclude blocked/delinquent-but-not-charged-off accounts (real issuers
+            # bill open accounts regardless of delinquency status) — `surv` is churn survival
+            # only. Does not separately net out this vintage's charged-off share (charge-off
+            # is tracked only in the portfolio-level goodAcct/blkAcct machine below, not
+            # per-vintage — the same structural approximation the act/billed/lossP0 lines
+            # above already make).
+            if P["annualFeeOn"] and age in (12, 24, 36):
+                annFeeRev += tot[v - 1] * surv * P["annualFee"]
         # Unit loss scales linearly with the multiplier, so a target LEVEL is solved in one pass.
         ul0 = lossP0 / billed if billed > 0 else 0.0
         loss_mult_t = base_loss_mult
@@ -352,11 +347,19 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         # position, restored (F3 needs no reorder here). No new P&L term is added here and
         # nothing is double-counted: dqIn (statement- + balance-sourced) is the ONLY money
         # entering dq[0]. It ages through the existing six buckets exactly as before and
-        # charges off via the existing co -> ncl = co - recov + emiDef path below.
+        # charges off via the existing co -> ncl = co - recov + cureEChargeOff path below.
         blkPrevBal = sum(dq)
         co = dq[5] * (1 - hzCt - hzEt)
         cureF = blkPrevBal * hzCt
         cureE = blkPrevBal * hzEt
+        # ---- Cure re-route, cureToRevBal:false leg (Milestone 5b package a) --------------
+        # See model.js DEFAULTS cureToRevBal comment for the full redefinition. At
+        # cureToRevBal:false cureE exits the model here as an IMMEDIATE charge-off straight
+        # into ncl below, with NO recovery lag (deliberately NOT routed through
+        # co/coHist, so it never earns a lagged P["rec"] recovery the way co does). At
+        # cureToRevBal:true this is 0 — cureE instead enters segBal[2] further below, as
+        # PERFORMING debt.
+        cureEChargeOff = 0.0 if P["cureToRevBal"] else cureE
         new = [0.0] * 6
         for k in range(5, 0, -1):
             new[k] = dq[k - 1] * (1 - hzCt - hzEt)
@@ -370,30 +373,6 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         coHist.append(co)
         recov = coHist[t - 1 - P["recLag"]] * P["rec"] if t > P["recLag"] else 0.0
 
-        # EMI — planned splits off the STATEMENT only, so it must use dqInStmt. Back in 3b's
-        # position (top of the EMI block, after the dq cascade) — F3 needs no reorder here.
-        planned = (stmt - dqInStmt) * P["plannedEmi"]
-        # cureToEmi (Milestone 5a): the EMI-conversion leg of cure. At cureToRevBal: false
-        # this is cureE, exactly as every milestone before 5a computed it. At
-        # cureToRevBal: true, cureE no longer converts to EMI (it returns to revBal instead
-        # — see the segBal[2] block below), so the EMI book reads 0 for it and emiOrig is
-        # driven by planned alone. See model.js DEFAULTS comment for the full decision.
-        cureToEmi = 0.0 if P["cureToRevBal"] else cureE
-        emiOrig = (planned + cureToEmi) * (1 + P["convFee"])
-        dBlend = (P["dPl"] * planned + P["dCu"] * cureToEmi) / (planned + cureToEmi) if (planned + cureToEmi) > 0 else P["dPl"]
-        emiOrigHist.append(emiOrig); dBlendHist.append(dBlend); emiOrigNetHist.append(emiOrig * (1 - dBlend))
-        emiInt = emiPrin = 0.0
-        for k in range(1, 7):
-            if t - k >= 1:
-                emiInt += emiOrigNetHist[t - 1 - k] * bInt[k - 1]
-                emiPrin += emiOrigNetHist[t - 1 - k] * bPrin[k - 1]
-        emiDef = 0.0
-        if t - 2 >= 1:
-            emiDef += P["t3"] * emiOrigHist[t - 3] * dBlendHist[t - 3]
-        if t - 3 >= 1:
-            emiDef += (1 - P["t3"]) * emiOrigHist[t - 4] * dBlendHist[t - 4]
-        emiOut = max(0.0, emiOut + emiOrig - emiPrin - emiDef)
-
         # ---- Revolving balance (Milestone 3c: segmented payment behaviour) ---------------
         # Payment behaviour used to be two scalars (revolveRate/payRate) on a POOLED
         # balance. Real card payment behaviour is strongly bimodal, and a portfolio-level
@@ -406,9 +385,11 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         #
         # segAcctIn/segBalIn/segAcctTot/w were hoisted above (see comment there); this block
         # picks up from the per-segment arithmetic. stmtResidual is the residual not going
-        # to delinquency or the EMI sub-book — computed once, reused here and for
-        # transactorAmt below (Milestone 3c also publishes it as its own output array).
-        stmtResidual = stmt - dqInStmt - planned
+        # to delinquency — computed once, reused here and for transactorAmt below (Milestone
+        # 3c also publishes it as its own output array). Previously also excluded the EMI
+        # leg (`- planned`); EMI is deleted (Milestone 5b package a), so the whole
+        # non-delinquent statement now flows through the revolving segments.
+        stmtResidual = stmt - dqInStmt
         segInt = [0.0, 0.0, 0.0]; segCarr = [0.0, 0.0, 0.0]; segOut = [0.0, 0.0, 0.0]
         segRepaid = [0.0, 0.0, 0.0]; segPre = [0.0, 0.0, 0.0]; segDq = [0.0, 0.0, 0.0]
         for s in range(3):
@@ -433,22 +414,23 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         for s in range(3):
             segDq[s] = min(segPre[s], max(0.0, segDqRaw[s]))
             segBal[s] = segPre[s] - segDq[s]
-        # ---- Cure re-route (Milestone 5a) -------------------------------------------
-        # cureE (the hzE/EMI-hazard share of last month's closing dq[] buckets, computed
-        # above alongside cureF/co, BEFORE this month's dqIn even enters dq[]) leaves the
-        # dq[] cascade exactly once — via the (1-hzCt-hzEt) aging factor applied to every
+        # ---- Cure re-route (Milestone 5a; EMI leg redefined Milestone 5b package a) ---
+        # cureE (the hzE-hazard share of last month's closing dq[] buckets, computed above
+        # alongside cureF/co, BEFORE this month's dqIn even enters dq[]) leaves the dq[]
+        # cascade exactly once — via the (1-hzCt-hzEt) aging factor applied to every
         # bucket when new[] was built above, identically regardless of this flag. What
-        # changes is where it lands. At cureToRevBal: false it fed emiOrig above
-        # (cureToEmi = cureE) and is NOT added here, reproducing every prior milestone
-        # exactly. At cureToRevBal: true it is added HERE, once, directly into segBal[2]
-        # (the `minimum` segment, decision 2) as newly PERFORMING debt — not booked as
-        # cash received, not charged off, still owed and still earning interest starting
-        # next month via segBalIn's payMigrate carry-forward. It cannot also be in
-        # cureToEmi (zeroed above under this same flag), so it enters revBal exactly once
-        # and never simultaneously flows through the co -> ncl charge-off path (co is
-        # drawn only from dq[5]'s non-cure, non-EMI-resolution residual — see the
-        # co/cureF/cureE block above — so cureE was never part of co in the first place,
-        # flag or no flag).
+        # changes is where it lands. At cureToRevBal: false it was historically fed into
+        # EMI (pre-5b); EMI is now deleted, so it instead becomes cureEChargeOff above (an
+        # immediate charge-off straight into ncl, computed right after cureE) and is NOT
+        # added here. At cureToRevBal: true it is added HERE, once, directly into
+        # segBal[2] (the `minimum` segment, decision 2) as newly PERFORMING debt — not
+        # booked as cash received, not charged off, still owed and still earning interest
+        # starting next month via segBalIn's payMigrate carry-forward. It cannot also be
+        # in cureEChargeOff (zeroed above under this same flag), so it enters revBal
+        # exactly once and never simultaneously flows through the co -> ncl charge-off
+        # path (co is drawn only from dq[5]'s non-cure residual — see the co/cureF/cureE
+        # block above — so cureE was never part of co in the first place, flag or no
+        # flag).
         if P["cureToRevBal"]:
             segBal[2] += cureE
         intBilled = segInt[0] + segInt[1] + segInt[2]
@@ -465,13 +447,11 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         payRateEff = repaid / outstanding if outstanding > 0 else 0.0
 
         # revenue
-        # revConv (Milestone 5a): a conversion fee on volume that ACTUALLY converts to EMI
-        # — uses the same cureToEmi leg emiOrig/dBlend use above, not cureE
-        # unconditionally, so no fee is booked on money that instead returns to revBal
-        # under cureToRevBal: true.
-        revConv = (planned + cureToEmi) * P["convFee"]
+        # revConv (the EMI conversion-fee revenue) is REMOVED (Milestone 5b package a) along
+        # with EMI itself — there is no volume left converting to EMI to charge a fee on.
+        # This is a genuine revenue loss versus the pre-5b engine; reported, not offset.
         revIchg = billed * ((1 - P["intlShare"]) * P["ichgDom"] + P["intlShare"] * P["ichgIntl"])
-        revTot = revConv + revIchg + emiInt + penColl + revInt
+        revTot = revIchg + penColl + revInt
 
         # ---- Rewards (Milestone 3d) — earn-rate accrual against spend --------------------
         # eligibleSpend reuses `billed` DIRECTLY — the exact same spend base revIchg above is
@@ -487,8 +467,9 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         # floatA previously funded the WHOLE statement (stmt * floatm) for a flat floatm
         # months, overlapping with revBal once 3a added it as its own persistent,
         # compounding funded stock. Now floatA funds ONLY the transactor leg (the residual
-        # not going to dq/EMI/revolve) — the revolver leg's funding need lives in revBal
-        # instead, so it is not double-counted. graceDays (new, Milestone 3b) is the
+        # not going to dq/revolve — EMI no longer exists as a third destination, Milestone
+        # 5b package a) — the revolver leg's funding need lives in revBal instead, so it is
+        # not double-counted. graceDays (new, Milestone 3b) is the
         # structural basis: transactors are funded across the statement's grace window,
         # graceDays/30 months (30-day-month convention, consistent with this engine's
         # monthly granularity). floatm is NOT dropped — it is kept as a buffer multiplier on
@@ -498,13 +479,17 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         # transactorAmt (Milestone 3c) is the non-carrying share of stmtResidual —
         # structurally the full-payer share, since CARRY_BY_SEG[0] = 0.
         transactorAmt = stmtResidual * (w[0] * (1 - CARRY_BY_SEG[0]) + w[1] * (1 - CARRY_BY_SEG[1]) + w[2] * (1 - CARRY_BY_SEG[2]))
-        # floatA can go negative under an extreme lossMult (dqInStmt + planned exceeding stmt)
-        # — unreachable from the cockpit UI and realistic demand paths.
+        # floatA can go negative under an extreme lossMult (dqInStmt exceeding stmt) —
+        # unreachable from the cockpit UI and realistic demand paths.
         floatA = transactorAmt * (P["graceDays"] / 30) * P["floatm"]
         dqTot = sum(dq)
-        assets = floatA + dqTot + emiOut + revBal
+        assets = floatA + dqTot + revBal
         cof = assets * P["buf"] * P["cof"] / 12
-        ncl = co - recov + emiDef
+        # ncl: emiDef (EMI-book defaults) is GONE (Milestone 5b package a); cureEChargeOff
+        # (the cureToRevBal:false redefinition, see model.js DEFAULTS comment) replaces it
+        # as the only term besides co - recov, and is 0 under the live default
+        # (cureToRevBal:true).
+        ncl = co - recov + cureEChargeOff
         fraud = (billed - billedOm) * P["fraudOwn"] + billedOm * P["fraudOm"]
         cac = own[i] * P["cacOwn"] + om[i] * cacOm
         bureauC = own[i] * bureauPerOwn * P["bureau"] + om[i] * bureauPerOm * P["bureau"]
@@ -520,18 +505,26 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         # rwd (Milestone 3d) is a cost line, symmetric with fraud — same-month cash and
         # statutory recognition (decision 2), so it is subtracted identically in both pretax
         # and ptS below with no separate ecl/prov treatment.
-        pretax = revTot - grt - cof - ncl - fraud - opex - rwd
+        # annFeeRev (Milestone 7) is a revenue line, added the SAME way rwd is subtracted —
+        # same-month cash recognition in both pretax and ptS, no ECL/provisioning wrinkle. It
+        # is deliberately kept OUT of revTot (and therefore out of the grt gross-receipts-tax
+        # base) — mirroring how rwd sits outside revTot rather than being netted into it — a
+        # simplification, not a claim that annual fees are legally GRT-exempt in reality;
+        # flagged as a judgment call in the Milestone 7 handoff.
+        pretax = revTot - grt - cof - ncl - fraud - opex - rwd + annFeeRev
         ni = pretax - max(pretax, 0) * P["cit"]
         # eclRev (Milestone 3b, PLACEHOLDER coverage rate): revBal at this point is the
         # PERFORMING balance — the delinquent share already exited into dq[] above (see
         # revDq) and is covered by eclDQ instead, so this is not double-provisioning the
         # same peso.
+        # The emiOut * P["eclEmi"] term is GONE (Milestone 5b package a) — no emiOut asset
+        # remains.
         ecl = (dq[0] * P["eclDQ"][0] + dq[1] * P["eclDQ"][1] + dq[2] * P["eclDQ"][2] + dq[3] * P["eclDQ"][3] +
-               dq[4] * P["eclDQ"][4] + dq[5] * P["eclDQ"][5] + emiOut * P["eclEmi"] + floatA * P["eclFloat"] +
+               dq[4] * P["eclDQ"][4] + dq[5] * P["eclDQ"][5] + floatA * P["eclFloat"] +
                revBal * P["eclRev"])
         prov = ncl + ecl - eclPrev
         eclPrev = ecl
-        ptS = revTot - grt - cof - prov - fraud - opex - rwd
+        ptS = revTot - grt - cof - prov - fraud - opex - rwd + annFeeRev
         niStat = ptS - max(ptS, 0) * P["cit"]
 
         # ---- account state machine ----
@@ -548,13 +541,22 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         inflowAcct = transactingPre * pdqAcct
         blkPrev = sum(blkAcct)
         curesAcct = blkPrev * hzCt
-        emiResAcct = blkPrev * hzEt
-        coAcct = blkAcct[5] * (1 - hzCt - hzEt)
+        # cureEAcct (renamed from emiResAcct — Milestone 5b package a; EMI is gone, this is
+        # no longer "resolved via EMI"): the hzE-hazard blocked accounts, the SAME
+        # population whose money leg is cureE/cureEChargeOff above. Under
+        # cureToRevBal:true it still returns to good standing (added into goodAcct below,
+        # routed into segAcct[2] further down — money/account symmetry with
+        # segBal[2] += cureE). Under cureToRevBal:false it now exits via charge-off instead
+        # (coAcct below), mirroring cureEChargeOff on the money side, and is NOT added to
+        # goodAcct.
+        cureEAcct = blkPrev * hzEt
+        coAcctDq = blkAcct[5] * (1 - hzCt - hzEt)   # final bucket residual -> charge-off (exit)
+        coAcct = coAcctDq + (0.0 if P["cureToRevBal"] else cureEAcct)   # + cureEAcct charge-off under the false redefinition
         for k in range(5, 0, -1):
             blkAcct[k] = blkAcct[k - 1] * (1 - hzCt - hzEt)
         blkAcct[0] = inflowAcct
         churnOutAcct = goodAcct * churn if t > P["churnStart"] else 0.0
-        goodAcct = max(0.0, goodAcct + tot[i] - churnOutAcct - inflowAcct + curesAcct + emiResAcct)
+        goodAcct = max(0.0, goodAcct + tot[i] - churnOutAcct - inflowAcct + curesAcct + (cureEAcct if P["cureToRevBal"] else 0.0))
         churnedCum += churnOutAcct
         chargedOffCum += coAcct
         blocked = sum(blkAcct)
@@ -571,34 +573,36 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         # failing on, not something to paper over. Do NOT renormalize segAcct to goodAcct,
         # and do NOT add a per-segment max(0.0, ...) clamp — it would silently break the
         # partition.
-        # ---- Cure re-route, account side (Milestone 5a) -------------------------------
+        # ---- Cure re-route, account side (Milestone 5a; redefined Milestone 5b package a) ----
         # curesAcct (hzC-hazard blocked accounts, unaffected by this flag — cureF's
         # treatment is unchanged) is still allocated proportionally to the opening
-        # performing mix, same as every milestone before 5a. emiResAcct (hzE-hazard
+        # performing mix, same as every milestone before 5a. cureEAcct (hzE-hazard
         # blocked accounts — the SAME population whose money, cureE, now returns to
         # revBal) is routed specifically into segAcct[2] (`minimum`) when cureToRevBal is
         # true, in step with segBal[2] += cureE above (decision 3, money/account
-        # symmetry) — rather than pro-rata across all three segments. goodAcct's own
-        # increment (above) is UNCHANGED by this flag: the total count of accounts
-        # returning to good standing is the same either way, only which SEGMENT they
-        # land in differs. Summed over s, curesAllocated == curesAcct + emiResAcct in
-        # both branches, so sum(segAcct) == goodAcct keeps holding structurally
-        # regardless of the flag.
+        # symmetry) — rather than pro-rata across all three segments. Under
+        # cureToRevBal:false (Milestone 5b redefinition), cureEAcct does NOT return to
+        # good standing at all (it charged off above, into coAcct) — so it is NOT
+        # allocated into segAcct here either, keeping sum(segAcct) == goodAcct
+        # structurally true in both branches: the true branch adds cureEAcct to both
+        # goodAcct and segAcct[2]; the false branch adds it to neither.
         for s in range(3):
             segShare = segAcctIn[s] / segAcctTot if segAcctTot > 0 else P["paySegMix0"][s]
             if P["cureToRevBal"]:
-                curesAllocated = curesAcct * segShare + (emiResAcct if s == 2 else 0.0)
+                curesAllocated = curesAcct * segShare + (cureEAcct if s == 2 else 0.0)
             else:
-                curesAllocated = (curesAcct + emiResAcct) * segShare
+                curesAllocated = curesAcct * segShare
             segAcct[s] = (segAcctIn[s] + tot[i] * P["paySegMix0"][s]
                           - churnOutAcct * segShare - inflowAcct * segShare
                           + curesAllocated)
 
         # profiles: accounts aged >= 6 weighted by full-pay share. Uses dqInStmt
         # (Milestone 3b), not the combined dqIn — this is "share of THIS statement", same
-        # reason as `planned`/`carried` above. Definition otherwise unchanged (Milestone 6
-        # scope); see CLAUDE.md Milestone 3b state for the recorded broadening decision.
-        fullpayShareByCohort[t - 1] = (stmt - dqInStmt - planned) / stmt if stmt > 0 else 0.0
+        # reason as `carried` above. Definition otherwise unchanged (Milestone 6 scope);
+        # see CLAUDE.md Milestone 3b state for the recorded broadening decision. Previously
+        # also subtracted `planned` (the EMI leg); EMI is deleted (Milestone 5b package a),
+        # so this reduces to stmtResidual / stmt exactly.
+        fullpayShareByCohort[t - 1] = stmtResidual / stmt if stmt > 0 else 0.0
         prof = 0.0
         for v in range(1, t - 5):
             prof += tot[v - 1] * (1 - churn) ** max(0, t - v + 1 - P["churnStart"]) * fullpayShareByCohort[v - 1]
@@ -606,10 +610,10 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         # write outputs
         vals = dict(billed=billed, billedOm=billedOm, actives=actives, activesOm=activesOm, stmt=stmt,
                     lossP=lossP, dqIn=dqIn, dqTot=dqTot, co=co, recov=recov, cureF=cureF, cureE=cureE,
-                    penPool=penPool, penColl=penColl, emiOrig=emiOrig, emiInt=emiInt, emiPrin=emiPrin,
-                    emiDef=emiDef, emiOut=emiOut, floatA=floatA, assets=assets, revConv=revConv,
+                    penPool=penPool, penColl=penColl, floatA=floatA, assets=assets,
                     revIchg=revIchg, revInt=revInt, revTot=revTot, revBal=revBal, revRepaid=revRepaid,
-                    revCarried=revCarried, revDq=revDq, grt=grt, cof=cof, ncl=ncl, fraud=fraud, rwd=rwd, cac=cac,
+                    revCarried=revCarried, revDq=revDq, grt=grt, cof=cof, ncl=ncl, fraud=fraud, rwd=rwd,
+                    annFeeRev=annFeeRev, cac=cac,
                     bureauC=bureauC, kycC=kycC, svcC=svcC, txnC=txnC, collC=collC, payC=payC, fixC=fixC,
                     schemeC=schemeC,
                     opex=opex, pretax=pretax, ni=ni, ecl=ecl, prov=prov, niStat=niStat, profiles=prof,

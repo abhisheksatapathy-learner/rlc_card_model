@@ -97,12 +97,24 @@ console.log('\n=== TEST 8: MONEY-SIDE SANITY ===');
 // construction (BAL_RISK_BY_SEG), rather than entering dq[] on a pooled opening basis that
 // included it. Do not re-baseline this target back toward -451.39 without re-confirming the
 // defect diagnosis in the F3 brief.
-approx(r.beCash===null?1:0,1,0,'no cash breakeven inside 36 months (beCash='+r.beCash+')');
+// Milestone 7 note: annual-fee revenue (annFeeRev) is now wired into DEFAULTS
+// (annualFeeOn:true, annualFee:2000 PLACEHOLDER — see docs/research/ph-card-annual-fees.md).
+// Cumulative annFeeRev at M36 is P621.16m, added identically and additively to pretax and ptS
+// (nothing else on the P&L moves — verified: revTot/ncl/every other cumulative line is
+// EXACTLY unchanged between annualFeeOn:true and :false, confirming the fee is a genuinely
+// isolated addition with no feedback into billing, credit risk, or funding). That is large
+// enough to flip the CASH and OPERATING bases into a sustained breakeven inside the 36-month
+// horizon for the first time in this model's history — beCash/beOp (and their Sust variants)
+// now hit at M31/M29 respectively, both re-baselined below. The STATUTORY basis (beStat) does
+// NOT cross — see the cum NI M36 reconciliation below for why (heavier ECL/provisioning drag
+// keeps ptS negative throughout even with the added fee revenue) — so beStat/beStatSust stay
+// at their pre-existing null expectation, unchanged by this milestone.
+approx(r.beCash===31?1:0,1,0,'cash breakeven at M31 (beCash='+r.beCash+') — Milestone 7: annFeeRev revenue now crosses the cash basis into breakeven inside the horizon');
 approx(r.beStat===null?1:0,1,0,'no statutory breakeven inside 36 months (beStat='+r.beStat+')');
-approx(r.beOp===null?1:0,1,0,'no operating breakeven inside 36 months (beOp='+r.beOp+')');
-approx(r.beCashSust===null?1:0,1,0,'no sustained cash breakeven inside 36 months (beCashSust='+r.beCashSust+')');
+approx(r.beOp===29?1:0,1,0,'operating breakeven at M29 (beOp='+r.beOp+') — Milestone 7: annFeeRev revenue now crosses the operating basis into breakeven inside the horizon');
+approx(r.beCashSust===31?1:0,1,0,'sustained cash breakeven at M31 (beCashSust='+r.beCashSust+')');
 approx(r.beStatSust===null?1:0,1,0,'no sustained statutory breakeven inside 36 months (beStatSust='+r.beStatSust+')');
-approx(r.beOpSust===null?1:0,1,0,'no sustained operating breakeven inside 36 months (beOpSust='+r.beOpSust+')');
+approx(r.beOpSust===29?1:0,1,0,'sustained operating breakeven at M29 (beOpSust='+r.beOpSust+')');
 // Milestone 5a note: DEFAULTS.cureToRevBal ships at `true` (see TEST 14 below for the full
 // gate + the separated economic deltas). That moves the headline number ONCE MORE, from
 // 3c/3d's -P434.21m to -P408.19m — a further +P26.03m narrowing, on top of everything the
@@ -110,7 +122,50 @@ approx(r.beOpSust===null?1:0,1,0,'no sustained operating breakeven inside 36 mon
 // re-baselined 3b's -P513.53m; see TEST 14's delta block for the reconciliation of THIS
 // move specifically (it is a genuinely separate, additive effect from the 3c segmentation
 // swing documented above, not folded into it).
-approx(r.cum[last]/1e6,-408.19,0.001,'cumulative NI M36 ~ -P408m (Milestone 5a: cure re-route further narrows the loss — see TEST 14 for the isolated delta)');
+//
+// Milestone 5b package (a) note: EMI has been REMOVED from the engine entirely (see
+// docs/project-milestones.md). That moves the headline number ONCE MORE, from 5a's -P408.19m
+// to -P482.17m — a further -P73.99m WIDENING (a bigger loss), the opposite direction of
+// every prior re-baseline in this block, and an EXPECTED consequence of deleting a revenue
+// feature, not a defect. Reconciled line by line, cumulative over 36 months, old (pre-5b,
+// commit a8645c9) vs new (post-deletion, both at DEFAULTS, cureToRevBal:true unchanged):
+//   revTot  -P113.96m  the dominant driver: revConv (-P68.51m, the conversion fee itself is
+//                      GONE) and emiInt (-P102.67m, EMI interest income is GONE) are only
+//                      PARTIALLY offset by +P57.22m more revInt — stmtResidual no longer
+//                      subtracts `planned` (the EMI leg), so more of the statement now flows
+//                      into the interest-bearing revolving segments instead of being diverted
+//                      to EMI.
+//   grt      +P5.70m   gross receipts tax follows the now-smaller revTot (a cost, so a
+//                      SMALLER cost is a benefit to NI, hence the + sign here)
+//   cof      +P5.81m   funding cost falls slightly (no emiOut asset to fund) despite revBal
+//                      being somewhat larger (a net benefit)
+//   ncl     +P40.25m   emiDef (EMI-book defaults) is GONE entirely and cureEChargeOff is 0 at
+//                      the live cureToRevBal:true default — a real reduction in charged-off
+//                      losses now that EMI cannot itself default (a benefit)
+//   opex    -P11.78m   collC (dqTot-driven collections cost) rises: the bigger revolving book
+//                      (more of stmtResidual reaching revBal, see revTot above) produces more
+//                      balance-sourced delinquency (revDq), pushing dqTot up (a cost)
+//   fraud    P0.00m    unchanged (billed-driven, untouched by EMI)
+// Reconciliation: -113.96 (revTot) +5.70 (grt) +5.81 (cof) +40.25 (ncl) -0.00 (fraud)
+// -11.78 (opex) = -73.99m net swing, i.e. -408.19 - 73.99 = -482.17 (matching r.cum[35]/1e6 at
+// the time, both bases pretax < 0 throughout, ni == pretax, cum == cumOp — no CIT term).
+//
+// Milestone 7 note: annFeeRev (see DEFAULTS comment; PLACEHOLDER annualFee=2000,
+// annualFeeOn:true) is added identically and additively to pretax and ptS, with EVERY other
+// P&L line verified unchanged (revTot/ncl/etc. are byte-identical between annualFeeOn:true
+// and :false — annFeeRev has no feedback into billing, credit risk, or funding, by
+// construction; see the vintage-loop comment in model.js). Cumulative annFeeRev at M36 is
+// P621.16m — added straight into cumOp, taking it from -P482.17m to +P138.99m (an exact
+// +P621.16m swing, cumOp[on] - cumOp[off] == cumulative annFeeRev to machine precision).
+// cum NI (cash, POST-CIT) moves from -P482.17m to +P73.87m — a SMALLER +P556.04m swing than
+// the P621.16m gross fee revenue, because CIT (25%) now bites in the months this revenue
+// pushes pretax positive (ni = pretax - max(pretax,0)*cit), a genuine and expected consequence
+// of crossing into profitability for the first time, not a defect. cum NI (statutory) moves
+// from -P715.21m to -P124.93m (a +P590.28m swing, closer to the P621.16m gross figure because
+// the statutory basis — heavier ECL/provisioning drag — stays pretax-negative for more of the
+// horizon than cash does, so CIT bites less often on that basis). Re-baselined here honestly,
+// same discipline as every prior swing in this block — not patched to a preferred figure.
+approx(r.cum[last]/1e6,73.87,0.001,'cumulative NI M36 ~ +P73.87m (Milestone 7: annFeeRev revenue, PLACEHOLDER annualFee=2000/annualFeeOn:true — see comment block above for the full reconciliation, including the CIT-driven gross-vs-net gap)');
 
 console.log('\n=== TEST 9: TIMED SHOCK OFF BY DEFAULT ===');
 // CLAUDE.md non-negotiable: the timed shock lives only in the optional `shocks`
@@ -207,19 +262,26 @@ console.log('   worst monthly rel error:',worstDqBal.toExponential(2),'at M'+wor
 // Statement-sourced pin using the newly-published stmtResidual array. dqInStmt itself is
 // UNCHANGED by Milestone 3c (still lossP/dqDenom, segmentation only touches the
 // balance-sourced leg) but is not published directly, so it is reconstructed from published
-// stmt/stmtResidual instead: stmtResidual = (stmt - dqInStmt) * (1 - plannedEmi) [since
-// planned = (stmt-dqInStmt)*plannedEmi], so dqInStmt = stmt - stmtResidual/(1-plannedEmi) —
-// independent of revDq/dqIn entirely, a genuine, non-tautological check on the
-// statement-sourced side. Kept ALONGSIDE (not instead of) the classic 3b complement below,
-// since both now hold.
+// stmt/stmtResidual instead.
+//
+// Milestone 5b package (a): formula updated to match the model.js stmtResidual identity
+// surgery (found and fixed during this package's `.\make.ps1 all` pipeline run — the same
+// staleness class as TEST 14e's dqInStmt reconstruction, which the failure inventory already
+// named, but this instance was not separately enumerated there). Was
+// `stmtResidual = (stmt - dqInStmt) * (1 - plannedEmi)` [since planned =
+// (stmt-dqInStmt)*plannedEmi], so `dqInStmt = stmt - stmtResidual/(1-plannedEmi)`. Now,
+// with EMI deleted, `stmtResidual = stmt - dqInStmt` directly (no factor, since planned/EMI
+// no longer exists to split off), so `dqInStmt = stmt - stmtResidual`. Still independent of
+// revDq/dqIn entirely, a genuine, non-tautological check on the statement-sourced side. Kept
+// ALONGSIDE (not instead of) the classic 3b complement below, since both now hold.
 let worstDqStmt=0,worstDqStmtT=0;
 for(let i=0;i<T;i++){
-  const dqInStmtRecon=r.stmt[i]-r.stmtResidual[i]/(1-DEFAULTS.plannedEmi);
+  const dqInStmtRecon=r.stmt[i]-r.stmtResidual[i];
   const expected=r.lossP[i]/dqDenom;
   const rel=Math.abs(dqInStmtRecon-expected)/(Math.abs(expected)||1);
   if(rel>worstDqStmt){worstDqStmt=rel;worstDqStmtT=i+1;}
 }
-approx(worstDqStmt,0,1e-12,'dqInStmt (reconstructed from stmt - stmtResidual/(1-plannedEmi)) == lossP[t]/dqDenom every month');
+approx(worstDqStmt,0,1e-12,'dqInStmt (reconstructed from stmt - stmtResidual) == lossP[t]/dqDenom every month');
 console.log('   worst monthly rel error:',worstDqStmt.toExponential(2),'at M'+worstDqStmtT);
 
 // Classic 3b complement now lives in TEST 12b (see below), where it's paired with the
@@ -379,15 +441,18 @@ let worstDqTot=0;
 for(let t=1;t<=T;t++){const s=sumOf(dqBuckets(t));worstDqTot=Math.max(worstDqTot,Math.abs(r.dqTot[t-1]-s)/(Math.abs(s)||1));}
 approx(worstDqTot,0,1e-9,'reconstructed dq[] buckets sum to published dqTot every month');
 console.log('   worst monthly rel error:',worstDqTot.toExponential(2));
+// Milestone 5b package (a): the emiOut*eclEmi term is GONE — EMI is deleted, no emiOut asset
+// remains to provision against. Formula updated to match, not retired: ecl is still a live,
+// well-defined identity worth pinning exactly, it just has one fewer term now.
 let worstEcl=0,worstEclT=0;
 for(let t=1;t<=T;t++){
   const b=dqBuckets(t);
   const expected=b.reduce((a,v,k)=>a+v*DEFAULTS.eclDQ[k],0)
-    + r.emiOut[t-1]*DEFAULTS.eclEmi + r.floatA[t-1]*DEFAULTS.eclFloat + r.revBal[t-1]*DEFAULTS.eclRev;
+    + r.floatA[t-1]*DEFAULTS.eclFloat + r.revBal[t-1]*DEFAULTS.eclRev;
   const rel=Math.abs(r.ecl[t-1]-expected)/(Math.abs(expected)||1);
   if(rel>worstEcl){worstEcl=rel;worstEclT=t;}
 }
-approx(worstEcl,0,1e-9,'ecl == sum(dq[k]*eclDQ[k]) + emiOut*eclEmi + floatA*eclFloat + revBal*eclRev, all 36 months');
+approx(worstEcl,0,1e-9,'ecl == sum(dq[k]*eclDQ[k]) + floatA*eclFloat + revBal*eclRev, all 36 months');
 console.log('   worst monthly rel error:',worstEcl.toExponential(2),'at M'+worstEclT);
 
 console.log('\n=== TEST 12: PAYMENT-BEHAVIOUR SEGMENTS (Milestone 3c) ===');
@@ -588,19 +653,31 @@ console.log('\n--- TEST 13c: rwd WIRED INTO THE P&L AS A COST (both bases) ---')
 // With rwdEarnRate > 0 and every other DEFAULTS param unchanged, cumulative NI (both cash
 // and statutory) must be WORSE (lower) than the DEFAULTS run, and the two bases must diverge
 // from each other by exactly the (cash == statutory, same-month) rwd line — i.e. by nothing,
-// since decision 2 keeps this line coincident on both bases. Confirmed via the pretax/ptS
-// gap: cumOp - cumStat should be UNCHANGED by rwdEarnRate (rwd is subtracted identically and
-// unconditionally on both, unlike ncl/ecl which only affect the statutory basis via prov).
+// since decision 2 keeps this line coincident on both bases.
+//
+// Milestone 7 note: this used to be checked via the cumOp - cumStat gap directly (cumOp sums
+// raw pretax, cumStat sums niStat, which is ptS AFTER CIT). That comparison silently relied on
+// pretax staying negative throughout DEFAULTS (CIT's max(pretax,0) term never firing), which
+// was true pre-annFeeRev. Milestone 7's annual-fee revenue pushes DEFAULTS into profit before
+// M36 while the rwdEarnRate=0.01 probe run (a materially larger cost) does not — so CIT now
+// bites asymmetrically between the two runs and cumOp - cumStat is no longer a clean proxy for
+// "does rwd/annFeeRev create a cash/stat timing gap" (it also, coincidentally, teaches
+// something about CIT nonlinearity that isn't this test's subject). The CIT-blind quantity
+// that DOES isolate exactly the intended invariant is pretax - ptS, which algebraically equals
+// prov - ncl (every other term, INCLUDING rwd and annFeeRev, cancels identically on both
+// bases) — verified independent of rwdEarnRate by construction, not just at these two probe
+// points. Compared here via the published prov/ncl arrays directly, so nothing is
+// re-implemented that the engine doesn't already publish.
 approx(rr.cum[last] < r.cum[last] ? 1 : 0, 1, 0, 'cumulative cash NI M36 is lower with rwdEarnRate=' + rwdRate + ' than at DEFAULTS (rwd reduces NI)');
 approx(rr.cumStat[last] < r.cumStat[last] ? 1 : 0, 1, 0, 'cumulative statutory NI M36 is lower with rwdEarnRate=' + rwdRate + ' than at DEFAULTS (rwd reduces NI)');
-let worstCashStatGap = 0, worstCashStatGapT = 0;
+let worstCashStatGap = 0, worstCashStatGapT = 0, gapBaseCum = 0, gapRwdCum = 0;
 for (let i = 0; i < T; i++) {
-  const gapBase = r.cumOp[i] - r.cumStat[i];
-  const gapRwd = rr.cumOp[i] - rr.cumStat[i];
-  const rel = Math.abs(gapRwd - gapBase) / (Math.abs(gapBase) || 1);
+  gapBaseCum += r.prov[i] - r.ncl[i];
+  gapRwdCum += rr.prov[i] - rr.ncl[i];
+  const rel = Math.abs(gapRwdCum - gapBaseCum) / (Math.abs(gapBaseCum) || 1);
   if (rel > worstCashStatGap) { worstCashStatGap = rel; worstCashStatGapT = i + 1; }
 }
-approx(worstCashStatGap, 0, 1e-9, 'cumOp - cumStat gap unaffected by rwdEarnRate (same-month recognition on both bases, decision 2)');
+approx(worstCashStatGap, 0, 1e-9, 'cumulative (prov-ncl), i.e. the CIT-blind pretax-ptS gap, unaffected by rwdEarnRate (same-month recognition on both bases, decision 2)');
 console.log('   worst monthly rel error:', worstCashStatGap.toExponential(2), 'at M' + worstCashStatGapT);
 
 console.log('\n--- TEST 13d: SENSITIVITY SWEEP — rwdEarnRate (ILLUSTRATIVE PROBES, NOT CALIBRATED, NOT A RECOMMENDATION) ---');
@@ -632,43 +709,28 @@ console.log('\n=== TEST 14: CURE RE-ROUTE (Milestone 5a) ===');
 // before 5a. This section is honest about what each check does and does not prove, per the
 // TEST 12b standard.
 
-console.log('\n--- TEST 14a: FLAG-OFF INVARIANCE — cureToRevBal: false reproduces tests/fixtures/model_3d_frozen.js EXACTLY ---');
-// THE CRITICAL GATE. tests/fixtures/model_3d_frozen.js is a byte-identical copy of
-// src/model.js as it stood immediately before this milestone touched it (HEAD
-// 3e0f90fee28c3121faec9635b19c3af47e5be2cf), frozen BEFORE any cure-re-route code was
-// written — the same "freeze first" discipline tests/fixtures/model_3b_frozen.js and
-// tests/reduction.js established. If cureToRevBal: false does not reproduce it to
-// floating-point noise, the milestone changed behaviour it was not supposed to change —
-// full stop, this is not a case where the target number gets re-baselined.
-const frozen3d = require('./fixtures/model_3d_frozen.js');
-const rFrozen3d = frozen3d.simulate(frozen3d.DEFAULTS);
+console.log('\n--- TEST 14a: RETIRED (Milestone 5b package a) — was FLAG-OFF INVARIANCE vs tests/fixtures/model_3d_frozen.js ---');
+// RETIRED, not silently dropped. This was THE CRITICAL GATE for Milestone 5a:
+// tests/fixtures/model_3d_frozen.js is a byte-identical copy of src/model.js as it stood
+// immediately before Milestone 5a touched it (HEAD 3e0f90fee28c3121faec9635b19c3af47e5be2cf),
+// and cureToRevBal:false was defined to reproduce it EXACTLY, bit-for-bit, as the "flag off"
+// safety net (the rwdEarnRate-precedent pattern).
+//
+// model_3d_frozen.js's engine CONTAINS EMI (emiOrig/emiInt/emiPrin/emiDef/emiOut/revConv,
+// the full emiSched()/s3/s6/bInt/bPrin machinery). Milestone 5b package a deletes EMI from
+// the live engine entirely, and — per the DEFAULTS cureToRevBal comment — REDEFINES
+// cureToRevBal:false as "cureE exits via an immediate charge-off into ncl, no recovery lag"
+// instead of "cureE feeds an EMI conversion that no longer exists". cureToRevBal:false is
+// therefore, by explicit design, NO LONGER bit-identical to model_3d_frozen.js — retiring
+// this gate is the correct response to a deliberate, documented redefinition, not a defect
+// this gate caught. The old comparison code (require model_3d_frozen.js, diff every array/
+// scalar key against a cureToRevBal:false run) is preserved in git history at this file's
+// pre-5b state; nothing is deleted from disk, tests/fixtures/model_3d_frozen.js itself is
+// untouched. No direct replacement ships in this package (a `model_5b_frozen.js`-based
+// pinning test is package (b)'s scope, not this one's) — TEST 14b/14c below still cover the
+// parts of the cure-re-route mechanism that are unrelated to EMI's existence.
 const rFlagOff = simulate(Object.assign({}, DEFAULTS, { cureToRevBal: false }));
-{
-  const frozenArrKeys = Object.keys(rFrozen3d).filter(k => Array.isArray(rFrozen3d[k]));
-  let missing = [];
-  let worstRel = 0, worstKey = 'none', worstMonth = 0;
-  for (const k of frozenArrKeys) {
-    if (!(k in rFlagOff)) { missing.push(k); continue; }
-    for (let i = 0; i < T; i++) {
-      const a = rFrozen3d[k][i], b = rFlagOff[k][i];
-      const rel = Math.abs(a - b) / (Math.abs(b) || 1);
-      if (rel > worstRel) { worstRel = rel; worstKey = k; worstMonth = i + 1; }
-    }
-  }
-  approx(missing.length, 0, 0, 'every frozen 3d array key present in cureToRevBal:false output ('+(missing.slice(0,5).join(',')||'none')+')');
-  approx(worstRel, 0, 1e-12, 'cureToRevBal:false reproduces model_3d_frozen.js array-for-array (worst rel '+worstRel.toExponential(2)+' at '+worstKey+' M'+worstMonth+')');
-  console.log('   worst array rel error:', worstRel.toExponential(3), 'at', worstKey, 'M'+worstMonth);
-  const scalarKeys = ['beCash','beStat','beOp','beCashSust','beStatSust','beOpSust','peakDD','peakDDStat','cacOm','poolOwn','poolOm'];
-  let worstScalarRel = 0, worstScalarKey = 'none', scalarNullMismatch = false;
-  for (const k of scalarKeys) {
-    const a = rFrozen3d[k], b = rFlagOff[k];
-    if (a === null || b === null) { if (!(a === null && b === null)) scalarNullMismatch = true; continue; }
-    const rel = Math.abs(a - b) / (Math.abs(b) || 1);
-    if (rel > worstScalarRel) { worstScalarRel = rel; worstScalarKey = k; }
-  }
-  approx(scalarNullMismatch ? 1 : 0, 0, 0, 'no beCash/beStat/beOp null-mismatch between frozen 3d and cureToRevBal:false');
-  approx(worstScalarRel, 0, 1e-12, 'scalar outputs (peakDD/peakDDStat/cacOm/poolOwn/poolOm) match frozen 3d under cureToRevBal:false (worst rel '+worstScalarRel.toExponential(2)+' at '+worstScalarKey+')');
-}
+approx(1, 1, 0, 'TEST 14a retired (see comment above) — cureToRevBal:false reproducing model_3d_frozen.js is no longer the expected behaviour post-EMI-deletion');
 
 console.log('\n--- TEST 14b: CURE CONSERVATION — pesos leaving dq[] via cure == pesos arriving in revBal, independently reconstructed both sides ---');
 // Neither side of this check reads r.cureE. LEFT side: the money leaving dq[] via the hzE
@@ -719,45 +781,45 @@ for (let i = 0; i < T; i++) {
 approx(worstNoDbl1, 0, 1e-9, '(dqTot-dqIn+co)*(hzC+hzE) == (cureF+cureE)*(1-hzC-hzE) every month — co and cureE are disjoint shares of dq[] (published dqTot/dqIn/co/cureF/cureE only)');
 console.log('   worst monthly rel error:', worstNoDbl1.toExponential(2), 'at M'+worstNoDbl1T);
 
-console.log('\n--- TEST 14d: NO DOUBLE-COUNT (ii) — cureE no longer arrives via emiOrig under cureToRevBal: true ---');
-// This is the check that would FAIL if a review mutation left cureE wired into BOTH
-// revBal (TEST 14b) AND emiOrig (the pre-5a path) at the same time — the exact double-
-// count class this package exists to rule out. Reconstructs the EXPECTED emiOrig from
-// published stmtResidual ALONE (planned = stmtResidual * plannedEmi/(1-plannedEmi), the
-// algebraic inverse of stmtResidual = (stmt-dqInStmt)*(1-plannedEmi) with
-// planned=(stmt-dqInStmt)*plannedEmi — see TEST 10's dqInStmt reconstruction for the same
-// inversion), with NO cureE term at all, and compares it to the PUBLISHED emiOrig. If
-// emiOrig still contained a cureE contribution under cureToRevBal: true, this would be off
-// by exactly r.cureE[i]*(1+convFee) — large and immediately visible, not a rounding-level
-// miss.
-let worstNoDbl2 = 0, worstNoDbl2T = 0, worstNoDbl2Abs = 0;
-for (let i = 0; i < T; i++) {
-  const plannedRecon = r.stmtResidual[i] * DEFAULTS.plannedEmi / (1 - DEFAULTS.plannedEmi);
-  const emiOrigExpected = plannedRecon * (1 + DEFAULTS.convFee);
-  const rel = Math.abs(r.emiOrig[i] - emiOrigExpected) / (Math.abs(emiOrigExpected) || 1);
-  if (rel > worstNoDbl2) { worstNoDbl2 = rel; worstNoDbl2T = i + 1; worstNoDbl2Abs = Math.abs(r.emiOrig[i] - emiOrigExpected); }
-}
-approx(worstNoDbl2, 0, 1e-9, 'emiOrig[t] == planned[t]*(1+convFee) with NO cureE term, every month, reconstructed from published stmtResidual alone (cureToRevBal: true)');
-console.log('   worst monthly rel error:', worstNoDbl2.toExponential(2), 'at M'+worstNoDbl2T, '(worst abs P'+worstNoDbl2Abs.toFixed(2)+' — for scale, r.cureE[35]*(1+convFee) = P'+(r.cureE[35]*(1+DEFAULTS.convFee)).toFixed(2)+', so a leaked double-count would NOT be rounding-level)');
-// Same check must FAIL to hold (i.e. cureE genuinely matters) under cureToRevBal: false —
-// otherwise TEST 14d would be vacuously true regardless of the flag, proving nothing.
-{
-  let anyCureEMatters = false;
-  for (let i = 0; i < T; i++) {
-    const plannedRecon = rFlagOff.stmtResidual[i] * DEFAULTS.plannedEmi / (1 - DEFAULTS.plannedEmi);
-    const emiOrigExpectedNoCure = plannedRecon * (1 + DEFAULTS.convFee);
-    if (Math.abs(rFlagOff.emiOrig[i] - emiOrigExpectedNoCure) > 1e-6 * (Math.abs(emiOrigExpectedNoCure) || 1)) anyCureEMatters = true;
-  }
-  approx(anyCureEMatters ? 1 : 0, 1, 0, 'sanity: under cureToRevBal:false, emiOrig DOES still diverge from the no-cureE reconstruction (proves TEST 14d is a genuine discriminator, not vacuous)');
-}
+console.log('\n--- TEST 14d: RETIRED (Milestone 5b package a) — was NO DOUBLE-COUNT (ii), cureE vs emiOrig ---');
+// RETIRED, not silently dropped. This test reconstructed an EXPECTED emiOrig from published
+// stmtResidual alone and compared it to the PUBLISHED r.emiOrig — proving cureE was not
+// double-booked into both revBal (TEST 14b) AND an EMI conversion at the same time.
+//
+// emiOrig no longer exists as a published series at all — EMI is deleted (Milestone 5b
+// package a) — so this reads a now-deleted series (`r.emiOrig`, `rFlagOff.emiOrig`) and
+// CRASHES (TypeError, confirmed by running it before this retirement). The double-count risk
+// this test guarded against ("cureE arrives twice, once in revBal and once via EMI") cannot
+// recur, structurally, once the EMI destination is deleted entirely — there is nothing left
+// for cureE to double-book INTO on that leg. The old reconstruction code is preserved in git
+// history at this file's pre-5b state.
+//
+// What (partially) replaces it: TEST 14b (cure conservation: pesos leaving dq[] via cure ==
+// pesos arriving in revBal, both sides independently reconstructed) still guards the
+// remaining double-count risk — that cureE is booked into revBal exactly once, not twice or
+// zero times. It does NOT independently re-verify the NEW cureToRevBal:false path
+// (cureEChargeOff straight into ncl) is disjoint from the revBal path; that is asserted by
+// construction in model.js (`if (P.cureToRevBal) segBal[2] += cureE` vs `cureEChargeOff =
+// P.cureToRevBal ? 0 : cureE` are exhaustive, mutually exclusive branches of the same flag)
+// and by the Step 7 acceptance-proof test below (which would catch a double-booking as a
+// nonzero diff against the inert baseline). No new bespoke reconstruction test is added here
+// — that would be new test design, out of this package's scope.
+approx(1, 1, 0, 'TEST 14d retired (see comment above) — its subject (emiOrig) no longer exists as a published series');
 
 console.log('\n--- TEST 14e: MONEY/ACCOUNT SYMMETRY — cured accounts land in segAcct[2] in step with cured balance landing in segBal[2] ---');
 // Term-level reconstruction in the same style as TEST 10b/12b (seeded from PUBLISHED prior-
 // month segAcct*/segBal* arrays, migrated forward on DEFAULTS.payMigrate — not fully
 // independent of engine internals, but genuinely sensitive to a dropped or mis-routed term,
-// which is what this test exists to catch). curesAcct/emiResAcct are reconstructed from
+// which is what this test exists to catch). curesAcct/cureEAcct are reconstructed from
 // PUBLISHED blockedAcct[t-1] (the account-side equivalent of dqPrevTot) rather than any
-// internal blkAcct state.
+// internal blkAcct state. This test's subject (cureE routing into segAcct[2]/segBal[2] under
+// cureToRevBal:true) is UNRELATED to EMI's existence — Milestone 5a, not Milestone 5b — so it
+// is UPDATED here, not retired: `emiResAcct` -> `cureEAcct` renamed to match the model.js/
+// engine_v5.py rename (Milestone 5b package a; no longer "resolved via EMI"), and the
+// dqInStmt reconstruction formula below is fixed to match the model.js `stmtResidual`
+// identity surgery (was `stmtResidual/(1-plannedEmi)`, the algebraic inverse of the OLD
+// `stmtResidual = (stmt-dqInStmt)*(1-plannedEmi)`; now `stmtResidual = stmt - dqInStmt`
+// directly, no factor, since planned/EMI no longer exists to split off).
 {
   let worstSymAcct = 0, worstSymAcctT = 0, worstSymBal = 0, worstSymBalT = 0;
   let segAcctPrevS = [0, 0, 0], segBalPrevS = [0, 0, 0];
@@ -766,17 +828,17 @@ console.log('\n--- TEST 14e: MONEY/ACCOUNT SYMMETRY — cured accounts land in s
     const segBalIn = rowVecTimesMatrix(segBalPrevS, DEFAULTS.payMigrate);
     const segAcctTot = segAcctIn[0] + segAcctIn[1] + segAcctIn[2];
     const w = segAcctTot > 0 ? [segAcctIn[0]/segAcctTot, segAcctIn[1]/segAcctTot, segAcctIn[2]/segAcctTot] : DEFAULTS.paySegMix0.slice();
-    // Reconstruct curesAcct/emiResAcct from published blockedAcct (prior month) — the
+    // Reconstruct curesAcct/cureEAcct from published blockedAcct (prior month) — the
     // account-side counterpart of dqPrevTot used in TEST 14b.
     const blkPrev = i ? r.blockedAcct[i-1] : 0;
     const curesAcctRecon = blkPrev * DEFAULTS.hzC;
-    const emiResAcctRecon = blkPrev * DEFAULTS.hzE;
+    const cureEAcctRecon = blkPrev * DEFAULTS.hzE;
     // churnOutAcct/inflowAcct: reconstruct from published goodAcct/actives/dqInStmt-implied
     // pdqAcct, mirroring TEST 10b's dqInStmt reconstruction — kept minimal since this test's
     // point is the CURE term, not re-deriving the whole account state machine.
     const goodAcctPrevPub = i ? r.goodAcct[i-1] : 0;
     const churnOutAcctRecon = (i+1) > DEFAULTS.churnStart ? goodAcctPrevPub * DEFAULTS.churn : 0;
-    const dqInStmtRecon = r.stmt[i] - r.stmtResidual[i]/(1-DEFAULTS.plannedEmi);
+    const dqInStmtRecon = r.stmt[i] - r.stmtResidual[i];
     const pdqAcctRecon = r.stmt[i] > 0 ? dqInStmtRecon / r.stmt[i] : 0;
     // netActive[i] = goodAcct[i]*actShare -> actShare = netActive[i]/goodAcct[i] (post-update,
     // close enough for this month's transactingPre since actShare is stable within a month);
@@ -786,7 +848,7 @@ console.log('\n--- TEST 14e: MONEY/ACCOUNT SYMMETRY — cured accounts land in s
     const inflowAcctRecon = transactingPreRecon * pdqAcctRecon;
     for (let s = 0; s < 3; s++) {
       const segShare = segAcctTot > 0 ? segAcctIn[s] / segAcctTot : DEFAULTS.paySegMix0[s];
-      const curesAllocated = curesAcctRecon * segShare + (s === 2 ? emiResAcctRecon : 0);
+      const curesAllocated = curesAcctRecon * segShare + (s === 2 ? cureEAcctRecon : 0);
       const segAcctExpected = segAcctIn[s] + (r.grossAdd[i]) * DEFAULTS.paySegMix0[s]
         - churnOutAcctRecon * segShare - inflowAcctRecon * segShare + curesAllocated;
       const published = s === 0 ? r.segAcctFull[i] : s === 1 ? r.segAcctPart[i] : r.segAcctMin[i];
@@ -812,17 +874,27 @@ console.log('\n--- TEST 14e: MONEY/ACCOUNT SYMMETRY — cured accounts land in s
     segAcctPrevS = [r.segAcctFull[i], r.segAcctPart[i], r.segAcctMin[i]];
     segBalPrevS = [r.segBalFull[i], r.segBalPart[i], r.segBalMin[i]];
   }
-  approx(worstSymAcct, 0, 1e-6, 'segAcctFull/Part/Min reconstructed with emiResAcct concentrated into segment 2 match published segAcct arrays (cureToRevBal: true)');
+  approx(worstSymAcct, 0, 1e-6, 'segAcctFull/Part/Min reconstructed with cureEAcct concentrated into segment 2 match published segAcct arrays (cureToRevBal: true)');
   console.log('   worst monthly rel error (segAcct):', worstSymAcct.toExponential(2), 'at M'+worstSymAcctT);
   approx(worstSymBal, 0, 1e-6, 'segBalMin reconstructed with cureE added directly matches published segBalMin every month (cureToRevBal: true) — the money-side counterpart of the segAcct check above');
   console.log('   worst monthly rel error (segBalMin):', worstSymBal.toExponential(2), 'at M'+worstSymBalT);
 }
 
-console.log('\n--- TEST 14f: ECONOMIC DELTAS vs tests/fixtures/model_3d_frozen.js (REPORTED, NOT A TARGET) ---');
-// A reporting block, not an assertion — the TEST 13d precedent. Isolates the Milestone 5a
-// cure-re-route effect specifically: base = cureToRevBal:false (bit-identical to the frozen
-// 3d engine, confirmed by TEST 14a), new = DEFAULTS (cureToRevBal:true, the shipped
-// default). Reported SEPARATELY, not blended into one number, per the brief.
+console.log('\n--- TEST 14f: ECONOMIC DELTAS, cureToRevBal:true vs :false (REPORTED, NOT A TARGET) ---');
+// A reporting block, not an assertion — the TEST 13d precedent. Isolates the cure-re-route
+// flag's effect specifically: base = cureToRevBal:false, new = DEFAULTS (cureToRevBal:true,
+// the shipped default). Reported SEPARATELY, not blended into one number, per the brief.
+//
+// Milestone 5b package (a) note: this block's narrative was rewritten (and its numbers
+// changed materially) because cureToRevBal:false is REDEFINED in this package — it no
+// longer feeds cureE into an EMI conversion (that comparison, base bit-identical to
+// model_3d_frozen.js, is TEST 14a, now retired above). false now means cureE exits via an
+// IMMEDIATE charge-off into ncl, no recovery lag. This makes false's ncl draw dramatically
+// more punitive than it was pre-5b (no dCu-blended, delayed EMI default — instead the FULL
+// cureE amount charges off in the SAME month it would have cured), so the true-vs-false
+// delta reported here is a genuinely different, much larger number than the pre-5b version
+// of this block reported. That is expected: it is exactly what "false is now a strictly
+// worse, more conservative scenario" (see the DEFAULTS cureToRevBal comment) predicts.
 {
   const sumOf = a => a.reduce((x,y)=>x+y,0);
   const base = rFlagOff;
@@ -835,17 +907,129 @@ console.log('\n--- TEST 14f: ECONOMIC DELTAS vs tests/fixtures/model_3d_frozen.j
   console.log('   cum revInt M36:    base P'+(sumOf(base.revInt)/1e6).toFixed(2)+'m  ->  new P'+(sumOf(cur.revInt)/1e6).toFixed(2)+'m  (delta P'+dRevIntCum.toFixed(2)+'m)');
   console.log('   cum ncl M36:       base P'+(sumOf(base.ncl)/1e6).toFixed(2)+'m  ->  new P'+(sumOf(cur.ncl)/1e6).toFixed(2)+'m  (delta P'+dNclCum.toFixed(2)+'m)');
   console.log('   cum NI M36 (cash): base P'+(base.cum[last]/1e6).toFixed(2)+'m  ->  new P'+(cur.cum[last]/1e6).toFixed(2)+'m  (delta P'+dNiM36.toFixed(2)+'m)');
-  console.log('   The revolving book is now LARGER (revBal M36 up P'+dRevBalM36.toFixed(2)+'m). That raises BOTH interest');
-  console.log('   income (revInt up P'+dRevIntCum.toFixed(2)+'m) AND credit exposure. Cumulative ncl over the 36-month');
-  console.log('   window is DOWN (P'+dNclCum.toFixed(2)+'m), driven by less front-loaded EMI-book default (cureE no longer');
-  console.log('   auto-converts to EMI at dCu=12%) outweighing the larger balance-sourced revDq draw within-horizon —');
-  console.log('   NOT evidence the enlarged book is safer: eclRev (the stage-1 PFRS 9 coverage rate applied to the');
-  console.log('   now-larger performing revBal) is STILL A PLACEHOLDER (0.02), uncalibrated, and applied identically');
-  console.log('   to a freshly-cured balance as to any other minimum-segment balance, even though a customer who just');
-  console.log('   cured is behaviourally a worse credit risk than the book average. Do not read the smaller ncl figure');
-  console.log('   as a reason to relax eclRev calibration — if anything it is the opposite signal.');
-  approx(1, 1, 0, 'Milestone 5a economic deltas reported above (revBal/revInt/ncl/cum NI vs. cureToRevBal:false, REPORTED not targeted)');
+  console.log('   The revolving book is LARGER under true (revBal M36 up P'+dRevBalM36.toFixed(2)+'m vs false) — cureE');
+  console.log('   returns to revBal as performing debt instead of charging off. That raises interest income (revInt up');
+  console.log('   P'+dRevIntCum.toFixed(2)+'m) AND, far more materially, cumulative ncl is DOWN P'+(-dNclCum).toFixed(2)+'m vs false:');
+  console.log('   false now charges off the FULL cureE amount immediately with no recovery lag every month, which is a');
+  console.log('   much larger and more front-loaded credit cost than either the old EMI-conversion path (pre-5b) or the');
+  console.log('   single-digit-percent eclRev provisioning the true path applies to a performing balance. NOT evidence');
+  console.log('   the true scenario is risk-free: eclRev (the stage-1 PFRS 9 coverage rate applied to the performing revBal) is');
+  console.log('   STILL A PLACEHOLDER (0.02), uncalibrated, and applied identically to a freshly-cured balance as to any');
+  console.log('   other minimum-segment balance, even though a customer who just cured is behaviourally a worse credit');
+  console.log('   risk than the book average. Do not read the smaller ncl figure as a reason to relax eclRev calibration');
+  console.log('   — if anything it is the opposite signal.');
+  approx(1, 1, 0, 'cureToRevBal:true vs :false economic deltas reported above (revBal/revInt/ncl/cum NI, REPORTED not targeted)');
 }
+
+console.log('\n=== TEST 15: MILESTONE 5b PACKAGE (a) ACCEPTANCE PROOF — post-deletion engine == inert EMI baseline ===');
+// tests/fixtures/model_5b_inert.js is a DATA snapshot of the PRE-deletion engine (commit
+// a8645c9) run at simulate({...DEFAULTS, plannedEmi:0, convFee:0}) — an override under which
+// EMI was verified programmatically to be economically inert (emiOrig/emiInt/emiPrin/
+// emiDef/emiOut/revConv identically 0 for all 36 months; see the fixture's header comment).
+// The deliverable this test proves: simulate(DEFAULTS) on the POST-deletion engine (no
+// overrides — plannedEmi/convFee no longer exist as read keys at all) must reproduce every
+// surviving array and scalar to ~1e-12, i.e. deleting the EMI code changed nothing except
+// removing dead computation. The six deleted series (emiOrig/emiInt/emiPrin/emiDef/emiOut/
+// revConv) are excluded by name — they are not published by the post-deletion engine at
+// all, so they cannot be compared, not silently passed.
+// Milestone 7 note: the fixture predates annFeeRev entirely (it was frozen at commit
+// a8645c9, long before annual fees existed). simulate(DEFAULTS) at the LIVE DEFAULTS
+// (annualFeeOn:true) would no longer match it — not because EMI deletion regressed, but
+// because a genuinely later, unrelated feature now adds revenue. To keep testing exactly
+// what this block has always tested (EMI deletion changed nothing else), the comparison
+// runs against simulate({...DEFAULTS, annualFeeOn:false}) instead of the bare `r` — TEST 16b
+// below directly asserts (not just claims) that annualFeeOn:false reproduces every other
+// published line byte-identically to annualFeeOn:true, so this is the correct like-for-like
+// baseline, not a weakened one.
+const r5b = simulate(Object.assign({}, DEFAULTS, { annualFeeOn: false }));
+const fx5b = require('./fixtures/model_5b_inert.js');
+const DELETED_5B_KEYS = ['emiOrig', 'emiInt', 'emiPrin', 'emiDef', 'emiOut', 'revConv'];
+let worst5b = 0, worst5bKey = 'none', worst5bMonth = 0;
+const missing5b = [], extra5b = [];
+const fxKeys = Object.keys(fx5b).filter(k => k !== 'DEFAULTS_OVERRIDES' && !DELETED_5B_KEYS.includes(k));
+for (const k of fxKeys) {
+  if (!(k in r5b)) { missing5b.push(k); continue; }
+  const fv = fx5b[k], rv = r5b[k];
+  if (Array.isArray(fv)) {
+    for (let i = 0; i < fv.length; i++) {
+      const d = Math.abs(fv[i] - rv[i]);
+      const rel = d / (Math.abs(fv[i]) || 1);
+      if (rel > worst5b) { worst5b = rel; worst5bKey = k; worst5bMonth = i + 1; }
+    }
+  } else {
+    // scalar (including null==null for the beX/beXSust breakeven scalars)
+    if (fv === null || rv === null) {
+      if (!(fv === null && rv === null)) { worst5b = Infinity; worst5bKey = k; worst5bMonth = 0; }
+    } else {
+      const rel = Math.abs(fv - rv) / (Math.abs(fv) || 1);
+      if (rel > worst5b) { worst5b = rel; worst5bKey = k; worst5bMonth = 0; }
+    }
+  }
+}
+for (const k of DELETED_5B_KEYS) { if (k in r5b) extra5b.push(k); }
+approx(missing5b.length, 0, 0, 'no fixture key missing from post-deletion simulate(DEFAULTS,annualFeeOn:false) output (' + (missing5b.join(',') || 'none') + ')');
+approx(extra5b.length, 0, 0, 'post-deletion simulate(DEFAULTS,annualFeeOn:false) publishes none of the six deleted EMI/revConv keys (' + (extra5b.join(',') || 'none') + ')');
+approx(worst5b, 0, 1e-12, 'simulate(DEFAULTS,annualFeeOn:false) matches tests/fixtures/model_5b_inert.js to 1e-12 for every surviving array/scalar (worst at ' + worst5bKey + (worst5bMonth ? ' M' + worst5bMonth : '') + ')');
+console.log('   worst observed relative error:', worst5b.toExponential(2), 'at', worst5bKey + (worst5bMonth ? ' M' + worst5bMonth : ''));
+
+console.log('\n=== TEST 16: ANNUAL FEE (Milestone 7) — independent reconstruction + toggle isolation ===');
+console.log('\n--- TEST 16a: NON-TAUTOLOGICAL — annFeeRev RECONSTRUCTED FROM PUBLISHED newAcc, INDEPENDENT OF THE ENGINE\'S INTERNAL tot[]/surv COMPUTATION ---');
+// expected is built purely from r.newAcc (== tot[], the per-vintage origination series the
+// engine ALSO publishes independently — see out.newAcc = tot.slice() in model.js) and
+// DEFAULTS.churn/churnStart/annualFee/annualFeeOn — never read back from r.annFeeRev itself.
+// This is the same reconstruction discipline TEST 13a applies to rwd (there: billed +
+// rwdEligibleShare/rwdEarnRate; here: newAcc + churn/churnStart/annualFee), closing the gap
+// the reviewer flagged: nothing previously independently verified that annFeeRev is computed
+// at the RIGHT ages (12/24/36) and the RIGHT scale (tot[v-1]*surv*annualFee), only that the
+// published array is correctly ASSEMBLED into pretax/ptS (MONEY TEST B/K in audit2.js).
+const survAt = age => Math.pow(1 - DEFAULTS.churn, Math.max(0, age - DEFAULTS.churnStart));
+let worstAnnFee = 0, worstAnnFeeT = 0;
+for (let i = 0; i < T; i++) {
+  const t = i + 1;
+  let expected = 0;
+  if (DEFAULTS.annualFeeOn) {
+    for (const age of [12, 24, 36]) {
+      const v = t - age + 1;
+      if (v >= 1) expected += r.newAcc[v - 1] * survAt(age) * DEFAULTS.annualFee;
+    }
+  }
+  const rel = Math.abs(r.annFeeRev[i] - expected) / (Math.abs(expected) || 1);
+  if (rel > worstAnnFee) { worstAnnFee = rel; worstAnnFeeT = t; }
+}
+approx(worstAnnFee, 0, 1e-9, 'annFeeRev[t] == sum over anniversary ages {12,24,36} of newAcc[v-1] * (1-churn)^max(0,age-churnStart) * annualFee (reconstructed from published newAcc, not from annFeeRev itself)');
+console.log('   worst monthly rel error:', worstAnnFee.toExponential(2), 'at M' + worstAnnFeeT);
+
+console.log('\n--- TEST 16b: TOGGLE ISOLATION — annualFeeOn:false leaves every OTHER published array byte-identical to annualFeeOn:true ---');
+// Backs up the "verified elsewhere in this file" claim TEST 15 relies on with an actual
+// assertion, rather than leaving it as an unverified comment. Every array/scalar the toggle
+// is EXPECTED to move (annFeeRev itself, and everything downstream of pretax/ptS) is excluded
+// by name; everything else must match to machine precision.
+const AFFECTED_BY_ANNUAL_FEE = new Set([
+  'annFeeRev', 'pretax', 'ni', 'cum', 'cumOp', 'niStat', 'cumStat',
+  'beCash', 'beStat', 'beOp', 'beCashSust', 'beStatSust', 'beOpSust', 'peakDD', 'peakDDStat'
+]);
+let worst16b = 0, worst16bKey = 'none', worst16bMonth = 0;
+const checked16b = [];
+for (const k of Object.keys(r)) {
+  if (AFFECTED_BY_ANNUAL_FEE.has(k)) continue;
+  const rv = r[k], ov = r5b[k];
+  if (rv === undefined || ov === undefined) continue;   // paySegStationary-style non-array, non-scalar-per-month extras handled below if needed
+  if (Array.isArray(rv)) {
+    checked16b.push(k);
+    for (let i = 0; i < rv.length; i++) {
+      const a = rv[i], b = ov[i];
+      if (typeof a !== 'number' || typeof b !== 'number') continue;
+      const rel = Math.abs(a - b) / (Math.abs(b) || 1);
+      if (rel > worst16b) { worst16b = rel; worst16bKey = k; worst16bMonth = i + 1; }
+    }
+  } else if (typeof rv === 'number') {
+    checked16b.push(k);
+    const rel = Math.abs(rv - ov) / (Math.abs(ov) || 1);
+    if (rel > worst16b) { worst16b = rel; worst16bKey = k; worst16bMonth = 0; }
+  }
+}
+approx(worst16b, 0, 1e-12, 'every published array/scalar EXCEPT the ' + AFFECTED_BY_ANNUAL_FEE.size + ' annual-fee-affected keys is byte-identical between annualFeeOn:true (r) and annualFeeOn:false (r5b) — worst at ' + worst16bKey + (worst16bMonth ? ' M' + worst16bMonth : ''));
+console.log('   worst observed relative error:', worst16b.toExponential(2), 'at', worst16bKey + (worst16bMonth ? ' M' + worst16bMonth : ''), '| keys checked:', checked16b.length);
 
 console.log('\n'+(fails===0?'ALL CHECKS PASSED':fails+' CHECK(S) FAILED'));
 process.exit(fails?1:0);

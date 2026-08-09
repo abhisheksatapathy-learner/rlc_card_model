@@ -10,7 +10,21 @@ const DEFAULTS = {
   // the statement/payment grace window. Replaces floatm as the structural basis of floatA;
   // floatm is retained as a buffer multiplier on top of it (see the floatA comment below).
   graceDays: 21,
-  emiRate: 0.03, convFee: 0.05, t3: 0.45, plannedEmi: 0.10, dPl: 0.04, dCu: 0.12,
+  // RETIRED AS INPUTS (Milestone 5b package a). EMI ("equated monthly instalment"
+  // conversion) has been DELETED from the engine — it was a relic of the RLC
+  // revolving-digital-credit fork with no place in a physical credit-card model. The engine
+  // no longer reads emiRate, convFee, t3, or plannedEmi anywhere. Kept as DEFAULTS keys
+  // (not deleted) following the floatm/revolveRate/payRate precedent — historical
+  // Excel-builder rows and the Milestone 3b/5a decision record still reference them, and
+  // deleting the keys entirely would silently shrink the DEFAULTS key set check.js CHECK 2
+  // guards. See docs/project-milestones.md Milestone 5b for the removal record.
+  emiRate: 0.03, convFee: 0.05, t3: 0.45, plannedEmi: 0.10,
+  // dPl was the planned-EMI-leg default rate for dBlend (EMI's blended default rate) —
+  // RETIRED alongside EMI, same reasoning as above.
+  dPl: 0.04,
+  // dCu is NOT retired — it is NOT EMI-specific. It still feeds dqDenom = (1 - phiC - phiE)
+  // + phiE * dCu below, which is read every month regardless of EMI's existence.
+  dCu: 0.12,
   ulOwn: 0.025, ulOpen: 0.04,
   phiC: 0.42, phiE: 0.18, hzC: 0.22, hzE: 0.09, rec: 0.08, recLag: 6,
   baseOwn: 4000000, owApply: 0.18, owKyc: 0.92, owCredit: 0.50, owApprove: 0.82, owActivate: 0.86, hazOwn: 0.055, ownRampMonths: 6, cacOwn: 75,
@@ -24,7 +38,10 @@ const DEFAULTS = {
   fixStart: 4000000, fixEnd: 12000000, fixRamp: 24,
   grt: 0.05, cit: 0.25,
   fraudOwn: 0.001, fraudOm: 0.004,
-  eclDQ: [0.25, 0.45, 0.60, 0.75, 0.85, 0.92], eclEmi: 0.06, eclFloat: 0.01,
+  eclDQ: [0.25, 0.45, 0.60, 0.75, 0.85, 0.92], eclFloat: 0.01,
+  // eclEmi RETIRED (Milestone 5b package a) alongside EMI — no emiOut asset remains to
+  // provision against. Kept as a DEFAULTS key, not deleted (same precedent as above).
+  eclEmi: 0.06,
   // eclRev is PLACEHOLDER — stage-1 PFRS 9 coverage on the PERFORMING revolving balance
   // (revBal after the Milestone 3b delinquency outflow IS the performing balance; the
   // non-performing share already exits into dq[] and is covered by eclDQ instead). Set
@@ -100,18 +117,48 @@ const DEFAULTS = {
   // revolving balance, starting the following month (this month's segInt is computed on
   // the OPENING segBalIn, before cureE arrives — the same one-month seasoning lag 3b/3c
   // already use for every other balance-sourced flow). cureF's treatment is UNCHANGED by
-  // this flag — it still vanishes with no booking; only the EMI-conversion leg is
-  // re-routed. EMI itself is NOT removed here (that is Milestone 5b): emiOrig simply stops
-  // reading cureE and becomes driven by planned alone: emiOrig = planned * (1 + convFee).
-  // revConv (the conversion-fee revenue) and dBlend (the blended EMI default rate) are
-  // updated symmetrically — charging a "conversion fee" or blending in cureE's default
-  // rate on money that no longer converts to EMI would be its own inconsistency.
+  // this flag — it still vanishes with no booking; only the (former) EMI-conversion leg is
+  // re-routed.
   //
-  // cureToRevBal: false reproduces the PRE-5a engine EXACTLY, bit-for-bit — see
-  // tests/fixtures/model_3d_frozen.js and audit.js's flag-off invariance test. This is the
-  // rwdEarnRate-precedent pattern (Milestone 3d): ship the new behaviour as the live
-  // default, but keep an exact off-switch that proves the change is genuinely additive.
+  // ---- Milestone 5b package (a): EMI DELETED, cureToRevBal: false REDEFINED -------------
+  // EMI itself has now been removed from the engine entirely (Milestone 5b package a — see
+  // docs/project-milestones.md). cureToRevBal: false can therefore no longer feed cureE into
+  // an EMI conversion that no longer exists. It is REDEFINED (not removed — the flag is kept)
+  // as a genuinely conservative alternative scenario: cured balance does NOT return to
+  // revBal; instead cureE exits the model via IMMEDIATE charge-off straight to ncl (see
+  // cureEChargeOff in the loop body), with NO recovery lag — deliberately NOT routed through
+  // co/coHist, so it can never earn a lagged P.rec recovery the way a normal charge-off does.
+  // This makes cureToRevBal: false STRICTLY WORSE than true (cured money is written off
+  // outright rather than becoming a performing, interest-earning balance), which is the
+  // conservative direction the flag is meant to represent.
+  //
+  // cureToRevBal: false is THEREFORE NO LONGER BIT-IDENTICAL to any historical frozen engine
+  // (it used to reproduce tests/fixtures/model_3d_frozen.js exactly — that gate is retired,
+  // see audit.js TEST 14a and tests/reduction.js for the retirement notes; the frozen
+  // fixtures themselves are left on disk unmodified as historical artifacts). true remains
+  // the live default (Master decision, Milestone 5a).
   cureToRevBal: true,
+  // ---- Annual fee (Milestone 7) — stock fee billed at account-year anniversaries -------
+  // docs/research/ph-card-annual-fees.md sources primary-card annual fees directly off two
+  // major PH issuers' own published fee tables (BPI, Security Bank) plus a qualitative
+  // confirmation from a third (RCBC). Mass-market/entry-tier primary-card fees cluster
+  // roughly PHP1,350-2,500/year (BPI Rewards Card 1,550; BPI Family 1,350; BPI Gold Rewards
+  // 2,250; BPI Amore Cashback 2,050; Security Bank Classic 2,000; Security Bank Gold 2,500),
+  // with premium tiers materially higher (BPI Platinum Rewards 4,000, BPI Signature 5,500,
+  // Security Bank Platinum 4,000, Security Bank World 5,000) and a handful of fee-free
+  // products at the bottom (BPI Free+/eCredit, Security Bank Wave/Next). annualFee is set to
+  // 2,000 — the Security Bank Classic (entry) tier figure, close to the BPI mass-market
+  // cluster's midpoint — as a PLACEHOLDER pending calibration to this product's actual
+  // target tier; it is NOT a blended/weighted average across issuers or tiers (no tier mix
+  // is assumed). Do not read this as a calibrated figure.
+  annualFee: 2000,
+  // annualFeeOn is the toggle distinguishing a fee-charging product configuration from a
+  // fee-free one (product-owner requirement, Milestone 7). Defaulted TRUE: all three sourced
+  // issuers (BPI, Security Bank, RCBC) charge an annual fee on their mass-market primary
+  // cards after the first year; fee-free products exist at each issuer but are the minority
+  // of the lineup (BPI Free+/eCredit; Security Bank Wave/Next), so charging is the realistic
+  // baseline for a mass-market physical card, not the exception.
+  annualFeeOn: true,
 };
 
 // Share of a segment's statement residual that is CARRIED rather than paid in full.
@@ -154,16 +201,6 @@ function stationaryDist(M) {
     if (s > 0) { pi = [nxt[0] / s, nxt[1] / s, nxt[2] / s]; } else { pi = nxt; }
   }
   return pi;
-}
-
-function emiSched(rate, tenor) {
-  const pay = rate / (1 - Math.pow(1 + rate, -tenor));
-  let bal = 1; const ints = [], prins = [];
-  for (let k = 0; k < 6; k++) {
-    if (k < tenor) { const i = bal * rate, p = pay - i; ints.push(i); prins.push(p); bal -= p; }
-    else { ints.push(0); prins.push(0); }
-  }
-  return { ints, prins };
 }
 
 // ---- TIMED SHOCK ------------------------------------------------------------
@@ -210,9 +247,6 @@ function simulate(P, shocks) {
   const baseLossMult = (sh.lossMult || 1) * P.lossMult;
   const TS = buildTimed(sh.timed, T);
   const churn = P.churn * (sh.churnMult || 1);
-  const s3 = emiSched(P.emiRate, 3), s6 = emiSched(P.emiRate, 6);
-  const bInt = [], bPrin = [];
-  for (let k = 0; k < 6; k++) { bInt.push(P.t3 * s3.ints[k] + (1 - P.t3) * s6.ints[k]); bPrin.push(P.t3 * s3.prins[k] + (1 - P.t3) * s6.prins[k]); }
 
   // originations — both channels: finite pool from six-stage funnel, worked through monthly
   const poolOwn = P.baseOwn * P.owApply * P.owKyc * P.owCredit * P.owApprove * P.owActivate;
@@ -253,9 +287,9 @@ function simulate(P, shocks) {
   const M = k => new Array(T).fill(0);
   const out = { billed: M(), billedOm: M(), actives: M(), activesOm: M(), stmt: M(), lossP: M(), dqIn: M(),
     dqTot: M(), co: M(), recov: M(), cureF: M(), cureE: M(), penPool: M(), penColl: M(),
-    emiOrig: M(), emiInt: M(), emiPrin: M(), emiDef: M(), emiOut: M(), floatA: M(), assets: M(),
-    revConv: M(), revIchg: M(), revInt: M(), revTot: M(), revBal: M(), revRepaid: M(), revCarried: M(), revDq: M(),
-    grt: M(), cof: M(), ncl: M(), fraud: M(), rwd: M(),
+    floatA: M(), assets: M(),
+    revIchg: M(), revInt: M(), revTot: M(), revBal: M(), revRepaid: M(), revCarried: M(), revDq: M(),
+    grt: M(), cof: M(), ncl: M(), fraud: M(), rwd: M(), annFeeRev: M(),
     cac: M(), bureauC: M(), kycC: M(), svcC: M(), txnC: M(), collC: M(), payC: M(), fixC: M(), schemeC: M(), opex: M(),
     pretax: M(), ni: M(), cum: M(), ecl: M(), prov: M(), niStat: M(), cumStat: M(),
     newAcc: tot.slice(), ownOrig: own, omOrig: om, profiles: M(), unitLoss: M(), cumOp: M(),
@@ -270,16 +304,16 @@ function simulate(P, shocks) {
   let goodAcct = 0; const blkAcct = [0, 0, 0, 0, 0, 0];
   let churnedCum = 0, chargedOffCum = 0;
 
-  let dq = [0, 0, 0, 0, 0, 0], penPool = 0, emiOut = 0, eclPrev = 0, revBal = 0;
+  let dq = [0, 0, 0, 0, 0, 0], penPool = 0, eclPrev = 0, revBal = 0;
   // segAcct/segBal (Milestone 3c) — good-standing accounts / revolving balance partitioned
   // by payment segment. segAcct is a partition of goodAcct; segBal is a partition of revBal.
   let segAcct = [0, 0, 0], segBal = [0, 0, 0];
-  const emiOrigNetHist = [], emiOrigHist = [], dBlendHist = [], coHist = [];
+  const coHist = [];
   const fullpayShareByCohort = new Array(T).fill(0);
 
   for (let t = 1; t <= T; t++) {
     const demandT = (sh.demandPath ? sh.demandPath[t - 1] : 1) * P.demand * (TS ? TS.demandMult[t - 1] : 1);
-    let billed = 0, billedOm = 0, actives = 0, activesOm = 0, lossP0 = 0, openSurv = 0;
+    let billed = 0, billedOm = 0, actives = 0, activesOm = 0, lossP0 = 0, openSurv = 0, annFeeRev = 0;
     for (let v = 1; v <= t; v++) {
       const age = t - v + 1;
       const surv = Math.pow(1 - churn, Math.max(0, age - P.churnStart));
@@ -288,6 +322,25 @@ function simulate(P, shocks) {
       const ulC0 = (ownShare[v - 1] * P.ulOwn + (1 - ownShare[v - 1]) * P.ulOpen) * CURVES.mat[age - 1] * CURVES.cal[t - 1];
       billed += b; actives += act; lossP0 += b * ulC0; openSurv += tot[v - 1] * surv;
       billedOm += b * (1 - ownShare[v - 1]); activesOm += act * (1 - ownShare[v - 1]);
+      // ---- Annual fee (Milestone 7) — charged ONCE per vintage at each 12-month account-age
+      // anniversary (12, 24, 36), i.e. NOT at origination (age 1) — this mirrors the sourced
+      // first-year-waiver pattern common across PH issuers (see DEFAULTS comment and
+      // docs/research/ph-card-annual-fees.md) and is the billing timing the task brief itself
+      // specifies. Population base is tot[v-1]*surv — the SAME vintage-level, churn-survived
+      // account count already computed above for `act`, but WITHOUT the further CURVES.act
+      // dampening: this is a stock fee billed on every account still on the books, not a
+      // usage fee scaled by transacting/billing activity. It deliberately does NOT exclude
+      // blocked/delinquent-but-not-charged-off accounts (real issuers bill open accounts
+      // regardless of delinquency status, since it's a stock fee, not a usage fee) — `surv`
+      // is churn survival only, so delinquent-but-open accounts of this vintage are still
+      // counted here. It also does not separately net out this vintage's charged-off share,
+      // because charge-off is tracked only in the portfolio-level account state machine
+      // (goodAcct/blkAcct below), not per-vintage — the same structural approximation the
+      // existing act/billed/lossP0 lines above already make. A genuine per-vintage
+      // good-standing count is a larger refactor, out of scope here.
+      if (P.annualFeeOn && (age === 12 || age === 24 || age === 36)) {
+        annFeeRev += tot[v - 1] * surv * P.annualFee;
+      }
     }
     // Time-varying loss multiplier. Unit loss scales LINEARLY with the multiplier (billing side is
     // independent of losses), so a target LEVEL can be hit exactly in one pass: mult = level / ul0.
@@ -373,6 +426,13 @@ function simulate(P, shocks) {
     const dqPrevTot = dq.reduce((a, b) => a + b, 0);
     const co = dq[5] * (1 - hzCt - hzEt);
     const cureF = dqPrevTot * hzCt, cureE = dqPrevTot * hzEt;
+    // ---- Cure re-route, cureToRevBal:false leg (Milestone 5b package a) ------------------
+    // See the DEFAULTS cureToRevBal comment for the full redefinition. At cureToRevBal:false
+    // cureE exits the model here as an IMMEDIATE charge-off straight into ncl below, with NO
+    // recovery lag (deliberately NOT routed through co/coHist, so it never earns a lagged
+    // P.rec recovery the way co does). At cureToRevBal:true this is 0 — cureE instead enters
+    // segBal[2] further below, as PERFORMING debt.
+    const cureEChargeOff = P.cureToRevBal ? 0 : cureE;
 
     // ---- Delinquency aging ----------------------------------------------------------------
     // No new P&L term is added here and nothing is double-counted: dqIn (statement- +
@@ -390,24 +450,6 @@ function simulate(P, shocks) {
     coHist.push(co);
     const recov = t > P.recLag ? coHist[t - 1 - P.recLag] * P.rec : 0;
 
-    // EMI — planned splits off the STATEMENT only, so it must use dqInStmt. Back in 3b's
-    // position (top of the EMI block, after the dq cascade) — F3 needs no reorder here.
-    const planned = (stmt - dqInStmt) * P.plannedEmi;
-    // cureToEmi (Milestone 5a): the EMI-conversion leg of cure. At cureToRevBal: false this
-    // is cureE, exactly as every milestone before 5a computed it. At cureToRevBal: true,
-    // cureE no longer converts to EMI (it returns to revBal instead — see the segBal[2]
-    // block below), so the EMI book reads 0 for it and emiOrig is driven by planned alone.
-    const cureToEmi = P.cureToRevBal ? 0 : cureE;
-    const emiOrig = (planned + cureToEmi) * (1 + P.convFee);
-    const dBlend = (planned + cureToEmi) > 0 ? (P.dPl * planned + P.dCu * cureToEmi) / (planned + cureToEmi) : P.dPl;
-    emiOrigHist.push(emiOrig); dBlendHist.push(dBlend); emiOrigNetHist.push(emiOrig * (1 - dBlend));
-    let emiInt = 0, emiPrin = 0;
-    for (let k = 1; k <= 6; k++) if (t - k >= 1) { emiInt += emiOrigNetHist[t - 1 - k] * bInt[k - 1]; emiPrin += emiOrigNetHist[t - 1 - k] * bPrin[k - 1]; }
-    let emiDef = 0;
-    if (t - 2 >= 1) emiDef += P.t3 * emiOrigHist[t - 3] * dBlendHist[t - 3];
-    if (t - 3 >= 1) emiDef += (1 - P.t3) * emiOrigHist[t - 4] * dBlendHist[t - 4];
-    emiOut = Math.max(0, emiOut + emiOrig - emiPrin - emiDef);
-
     // ---- Revolving balance (Milestone 3c: segmented payment behaviour) -------------------
     // Payment behaviour used to be two scalars (revolveRate/payRate) on a POOLED balance.
     // Real card payment behaviour is strongly bimodal, and a portfolio-level max() for the
@@ -419,9 +461,11 @@ function simulate(P, shocks) {
     //
     // segAcctIn/segBalIn/segAcctTot/w were hoisted above (see comment there); this block picks
     // up from the per-segment arithmetic. stmtResidual is the residual not going to
-    // delinquency or the EMI sub-book — computed once, reused here and for transactorAmt
-    // below (Milestone 3c also publishes it as its own output array).
-    const stmtResidual = stmt - dqInStmt - planned;
+    // delinquency — computed once, reused here and for transactorAmt below (Milestone 3c
+    // also publishes it as its own output array). Previously also excluded the EMI leg
+    // (`- planned`); EMI is deleted (Milestone 5b package a), so the whole non-delinquent
+    // statement now flows through the revolving segments.
+    const stmtResidual = stmt - dqInStmt;
     const segInt = [0, 0, 0], segCarr = [0, 0, 0], segOut = [0, 0, 0], segRepaid = [0, 0, 0], segPre = [0, 0, 0], segDq = [0, 0, 0];
     for (let s = 0; s < 3; s++) {
       segInt[s] = segBalIn[s] * P.apr;
@@ -446,21 +490,22 @@ function simulate(P, shocks) {
       segDq[s] = Math.min(segPre[s], Math.max(0, segDqRaw[s]));
       segBal[s] = segPre[s] - segDq[s];
     }
-    // ---- Cure re-route (Milestone 5a) ------------------------------------------------
-    // cureE (the hzE/EMI-hazard share of last month's closing dq[] buckets, computed
-    // above alongside cureF/co, BEFORE this month's dqIn even enters dq[]) leaves the
-    // dq[] cascade exactly once — via the (1-hzCt-hzEt) aging factor applied to every
-    // bucket when nd[] was built earlier in this loop, identically regardless of this
-    // flag. What changes is where it lands. At cureToRevBal: false it fed emiOrig above
-    // (cureToEmi = cureE) and is NOT added here, reproducing every prior milestone
-    // exactly. At cureToRevBal: true it is added HERE, once, directly into segBal[2]
-    // (the `minimum` segment, decision 2) as newly PERFORMING debt — not booked as cash
-    // received, not charged off, still owed and still earning interest starting next
-    // month via segBalIn's payMigrate carry-forward. It cannot also be in cureToEmi
-    // (zeroed above under this same flag), so it enters revBal exactly once and never
+    // ---- Cure re-route (Milestone 5a; EMI leg redefined Milestone 5b package a) ---------
+    // cureE (the hzE-hazard share of last month's closing dq[] buckets, computed above
+    // alongside cureF/co, BEFORE this month's dqIn even enters dq[]) leaves the dq[]
+    // cascade exactly once — via the (1-hzCt-hzEt) aging factor applied to every bucket
+    // when nd[] was built earlier in this loop, identically regardless of this flag. What
+    // changes is where it lands. At cureToRevBal: false it was historically fed into EMI
+    // (pre-5b); EMI is now deleted, so it instead becomes cureEChargeOff above (an
+    // immediate charge-off straight into ncl, computed right after cureE) and is NOT added
+    // here. At cureToRevBal: true it is added HERE, once, directly into segBal[2] (the
+    // `minimum` segment, decision 2) as newly PERFORMING debt — not booked as cash
+    // received, not charged off, still owed and still earning interest starting next month
+    // via segBalIn's payMigrate carry-forward. It cannot also be in cureEChargeOff (zeroed
+    // above under this same flag), so it enters revBal exactly once and never
     // simultaneously flows through the co -> ncl charge-off path (co is drawn only from
-    // dq[5]'s non-cure, non-EMI-resolution residual — see the co/cureF/cureE block above
-    // — so cureE was never part of co in the first place, flag or no flag).
+    // dq[5]'s non-cure residual — see the co/cureF/cureE block above — so cureE was never
+    // part of co in the first place, flag or no flag).
     if (P.cureToRevBal) segBal[2] += cureE;
     const intBilled = segInt[0] + segInt[1] + segInt[2];
     const carried = segCarr[0] + segCarr[1] + segCarr[2];
@@ -476,12 +521,11 @@ function simulate(P, shocks) {
     const payRateEff = outstanding > 0 ? repaid / outstanding : 0;
 
     // revenue
-    // revConv (Milestone 5a): a conversion fee on volume that ACTUALLY converts to EMI —
-    // uses the same cureToEmi leg emiOrig/dBlend use above, not cureE unconditionally, so
-    // no fee is booked on money that instead returns to revBal under cureToRevBal: true.
-    const revConv = (planned + cureToEmi) * P.convFee;
+    // revConv (the EMI conversion-fee revenue) is REMOVED (Milestone 5b package a) along
+    // with EMI itself — there is no volume left converting to EMI to charge a fee on. This
+    // is a genuine revenue loss versus the pre-5b engine; reported, not offset.
     const revIchg = billed * ((1 - P.intlShare) * P.ichgDom + P.intlShare * P.ichgIntl);
-    const revTot = revConv + revIchg + emiInt + penColl + revInt;
+    const revTot = revIchg + penColl + revInt;
 
     // ---- Rewards (Milestone 3d) — earn-rate accrual against spend ------------------------
     // eligibleSpend reuses `billed` DIRECTLY — the exact same spend base revIchg above is
@@ -496,9 +540,10 @@ function simulate(P, shocks) {
     // ---- Float / funding (Milestone 3b) --------------------------------------------------
     // floatA previously funded the WHOLE statement (stmt * floatm) for a flat floatm months,
     // overlapping with revBal once 3a added it as its own persistent, compounding funded
-    // stock. Now floatA funds ONLY the transactor leg (the residual not going to dq/EMI/
-    // revolve) — the revolver leg's funding need lives in revBal instead, so it is not
-    // double-counted. graceDays (new, Milestone 3b) is the structural basis: transactors are
+    // stock. Now floatA funds ONLY the transactor leg (the residual not going to dq/revolve
+    // — EMI no longer exists as a third destination, Milestone 5b package a) — the
+    // revolver leg's funding need lives in revBal instead, so it is not double-counted.
+    // graceDays (new, Milestone 3b) is the structural basis: transactors are
     // funded across the statement's grace window, graceDays/30 months (30-day-month
     // convention, consistent with this engine's monthly granularity). floatm is NOT dropped —
     // it is kept as a buffer multiplier on top of the grace window (settlement slack, early/
@@ -511,9 +556,12 @@ function simulate(P, shocks) {
     // unreachable from the cockpit UI and realistic demand paths.
     const floatA = transactorAmt * (P.graceDays / 30) * P.floatm;
     const dqTot = dq.reduce((a, b) => a + b, 0);
-    const assets = floatA + dqTot + emiOut + revBal;
+    const assets = floatA + dqTot + revBal;
     const cof = assets * P.buf * P.cof / 12;
-    const ncl = co - recov + emiDef;
+    // ncl: emiDef (EMI-book defaults) is GONE (Milestone 5b package a); cureEChargeOff (the
+    // cureToRevBal:false redefinition, see the DEFAULTS comment) replaces it as the only
+    // term besides co - recov, and is 0 under the live default (cureToRevBal:true).
+    const ncl = co - recov + cureEChargeOff;
     const fraud = (billed - billedOm) * P.fraudOwn + billedOm * P.fraudOm;
     const cac = own[t - 1] * P.cacOwn + om[t - 1] * cacOm;
     const bureauC = own[t - 1] * bureauPerOwn * P.bureau + om[t - 1] * bureauPerOm * P.bureau;
@@ -527,14 +575,22 @@ function simulate(P, shocks) {
     // rwd (Milestone 3d) is a cost line, symmetric with fraud — same-month cash and
     // statutory recognition (decision 2), so it is subtracted identically in both pretax
     // and ptS below with no separate ecl/prov treatment.
-    const pretax = revTot - grt - cof - ncl - fraud - opex - rwd;
+    // annFeeRev (Milestone 7) is a revenue line, added the SAME way rwd is subtracted —
+    // same-month cash recognition in both pretax and ptS, no ECL/provisioning wrinkle (it is
+    // billed and collected in the same month it is charged, with no delinquency modelled on
+    // the fee itself). It is deliberately kept OUT of revTot (and therefore out of the grt
+    // gross-receipts-tax base) — mirroring how rwd sits outside revTot rather than being
+    // netted into it — a simplification, not a claim that annual fees are legally GRT-exempt
+    // in reality; flagged as a judgment call in the Milestone 7 handoff.
+    const pretax = revTot - grt - cof - ncl - fraud - opex - rwd + annFeeRev;
     const ni = pretax - Math.max(pretax, 0) * P.cit;
     // eclRev (Milestone 3b, PLACEHOLDER coverage rate): revBal at this point is the
     // PERFORMING balance — the delinquent share already exited into dq[] above (see revDq)
     // and is covered by eclDQ instead, so this is not double-provisioning the same peso.
-    const ecl = dq.reduce((a, b, k) => a + b * P.eclDQ[k], 0) + emiOut * P.eclEmi + floatA * P.eclFloat + revBal * P.eclRev;
+    // The emiOut * P.eclEmi term is GONE (Milestone 5b package a) — no emiOut asset remains.
+    const ecl = dq.reduce((a, b, k) => a + b * P.eclDQ[k], 0) + floatA * P.eclFloat + revBal * P.eclRev;
     const prov = ncl + ecl - eclPrev; eclPrev = ecl;
-    const ptS = revTot - grt - cof - prov - fraud - opex - rwd;
+    const ptS = revTot - grt - cof - prov - fraud - opex - rwd + annFeeRev;
     const niStat = ptS - Math.max(ptS, 0) * P.cit;
 
     const i = t - 1;
@@ -552,12 +608,20 @@ function simulate(P, shocks) {
     const inflowAcct = transactingPre * pdqAcct;             // accounts that miss payment this month -> blocked
     const blkPrev = blkAcct.reduce((a, b) => a + b, 0);
     const curesAcct = blkPrev * hzCt;                        // blocked -> good standing (cured)
-    const emiResAcct = blkPrev * hzEt;                       // blocked -> good standing (resolved via EMI)
-    const coAcct = blkAcct[5] * (1 - hzCt - hzEt);           // final bucket residual -> charge-off (exit)
+    // cureEAcct (renamed from emiResAcct — Milestone 5b package a; EMI is gone, this is no
+    // longer "resolved via EMI"): the hzE-hazard blocked accounts, the SAME population whose
+    // money leg is cureE/cureEChargeOff above. Under cureToRevBal:true it still returns to
+    // good standing (added into goodAcct below, routed into segAcct[2] further down — money/
+    // account symmetry with segBal[2] += cureE). Under cureToRevBal:false it now exits via
+    // charge-off instead (coAcct below), mirroring cureEChargeOff on the money side, and is
+    // NOT added to goodAcct.
+    const cureEAcct = blkPrev * hzEt;
+    const coAcctDq = blkAcct[5] * (1 - hzCt - hzEt);          // final bucket residual -> charge-off (exit)
+    const coAcct = coAcctDq + (P.cureToRevBal ? 0 : cureEAcct);   // + cureEAcct charge-off under the false redefinition
     for (let k = 5; k >= 1; k--) blkAcct[k] = blkAcct[k - 1] * (1 - hzCt - hzEt);
     blkAcct[0] = inflowAcct;
     const churnOutAcct = t > P.churnStart ? goodAcct * churn : 0;   // churn on good-standing only, not blocked
-    goodAcct = Math.max(0, goodAcct + tot[i] - churnOutAcct - inflowAcct + curesAcct + emiResAcct);
+    goodAcct = Math.max(0, goodAcct + tot[i] - churnOutAcct - inflowAcct + curesAcct + (P.cureToRevBal ? cureEAcct : 0));
     churnedCum += churnOutAcct; chargedOffCum += coAcct;
     const blocked = blkAcct.reduce((a, b) => a + b, 0);
     const netActive = goodAcct * actShare;                   // net active = transacting good-standing users
@@ -572,23 +636,23 @@ function simulate(P, shocks) {
     // Math.max(0, ...) clamp binding; that is a real event worth failing on, not something to
     // paper over. Do NOT renormalize segAcct to goodAcct, and do NOT add a per-segment
     // Math.max(0, ...) clamp — it would silently break the partition.
-    // ---- Cure re-route, account side (Milestone 5a) -----------------------------------
+    // ---- Cure re-route, account side (Milestone 5a; redefined Milestone 5b package a) ----
     // curesAcct (hzC-hazard blocked accounts, unaffected by this flag — cureF's treatment
     // is unchanged) is still allocated proportionally to the opening performing mix, same
-    // as every milestone before 5a. emiResAcct (hzE-hazard blocked accounts — the SAME
+    // as every milestone before 5a. cureEAcct (hzE-hazard blocked accounts — the SAME
     // population whose money, cureE, now returns to revBal) is routed specifically into
     // segAcct[2] (`minimum`) when cureToRevBal is true, in step with segBal[2] += cureE
     // above (decision 3, money/account symmetry) — rather than pro-rata across all three
-    // segments. goodAcct's own increment (further above) is UNCHANGED by this flag: the
-    // total count of accounts returning to good standing is the same either way, only
-    // which SEGMENT they land in differs. Summed over s, curesAllocated == curesAcct +
-    // emiResAcct in both branches, so sum(segAcct) == goodAcct keeps holding structurally
-    // regardless of the flag (audit.js TEST 12's structural guard).
+    // segments. Under cureToRevBal:false (Milestone 5b redefinition), cureEAcct does NOT
+    // return to good standing at all (it charged off above, into coAcct) — so it is NOT
+    // allocated into segAcct here either, keeping sum(segAcct) == goodAcct structurally true
+    // in both branches (audit.js TEST 12's structural guard): the true branch adds cureEAcct
+    // to both goodAcct and segAcct[2]; the false branch adds it to neither.
     for (let s = 0; s < 3; s++) {
       const segShare = segAcctTot > 0 ? segAcctIn[s] / segAcctTot : P.paySegMix0[s];
       const curesAllocated = P.cureToRevBal
-        ? curesAcct * segShare + (s === 2 ? emiResAcct : 0)
-        : (curesAcct + emiResAcct) * segShare;
+        ? curesAcct * segShare + (s === 2 ? cureEAcct : 0)
+        : curesAcct * segShare;
       segAcct[s] = segAcctIn[s] + tot[i] * P.paySegMix0[s]
                  - churnOutAcct * segShare - inflowAcct * segShare
                  + curesAllocated;
@@ -608,14 +672,13 @@ function simulate(P, shocks) {
     out.stmt[i] = stmt; out.lossP[i] = lossP; out.dqIn[i] = dqIn; out.dqTot[i] = dqTot;
     out.co[i] = co; out.recov[i] = recov; out.cureF[i] = cureF; out.cureE[i] = cureE;
     out.penPool[i] = penPool; out.penColl[i] = penColl;
-    out.emiOrig[i] = emiOrig; out.emiInt[i] = emiInt; out.emiPrin[i] = emiPrin; out.emiDef[i] = emiDef; out.emiOut[i] = emiOut;
     out.floatA[i] = floatA; out.assets[i] = assets;
-    out.revConv[i] = revConv; out.revIchg[i] = revIchg; out.revInt[i] = revInt; out.revTot[i] = revTot;
+    out.revIchg[i] = revIchg; out.revInt[i] = revInt; out.revTot[i] = revTot;
     out.revBal[i] = revBal; out.revRepaid[i] = revRepaid; out.revCarried[i] = revCarried; out.revDq[i] = revDq;
     out.segAcctFull[i] = segAcct[0]; out.segAcctPart[i] = segAcct[1]; out.segAcctMin[i] = segAcct[2];
     out.segBalFull[i] = segBal[0]; out.segBalPart[i] = segBal[1]; out.segBalMin[i] = segBal[2];
     out.revolveRateEff[i] = revolveRateEff; out.payRateEff[i] = payRateEff; out.stmtResidual[i] = stmtResidual;
-    out.grt[i] = grt; out.cof[i] = cof; out.ncl[i] = ncl; out.fraud[i] = fraud; out.rwd[i] = rwd;
+    out.grt[i] = grt; out.cof[i] = cof; out.ncl[i] = ncl; out.fraud[i] = fraud; out.rwd[i] = rwd; out.annFeeRev[i] = annFeeRev;
     out.cac[i] = cac; out.bureauC[i] = bureauC; out.kycC[i] = kycC; out.svcC[i] = svcC; out.txnC[i] = txnC;
     out.collC[i] = collC; out.payC[i] = payC; out.fixC[i] = fixC; out.schemeC[i] = schemeC; out.opex[i] = opex;
     out.pretax[i] = pretax; out.ni[i] = ni; out.cum[i] = (i ? out.cum[i - 1] : 0) + ni;
@@ -624,10 +687,11 @@ function simulate(P, shocks) {
     out.unitLoss[i] = billed > 0 ? lossP / billed : 0;
     // cross-sell-ready: accounts aged >=6, weighted by full-pay share of statements.
     // Uses dqInStmt (Milestone 3b), not the combined dqIn — this is "share of THIS
-    // statement", same reason as `planned`/`carried` above. Definition otherwise unchanged
-    // (Milestone 6 scope); see CLAUDE.md Milestone 3b state for the recorded broadening
-    // decision.
-    fullpayShareByCohort[t - 1] = stmt > 0 ? (stmt - dqInStmt - planned) / stmt : 0;
+    // statement", same reason as `carried` above. Definition otherwise unchanged (Milestone
+    // 6 scope); see CLAUDE.md Milestone 3b state for the recorded broadening decision.
+    // Previously also subtracted `planned` (the EMI leg); EMI is deleted (Milestone 5b
+    // package a), so this reduces to stmtResidual / stmt exactly.
+    fullpayShareByCohort[t - 1] = stmt > 0 ? stmtResidual / stmt : 0;
     let prof = 0;
     for (let v = 1; v <= t - 6; v++) prof += tot[v - 1] * Math.pow(1 - churn, Math.max(0, t - v + 1 - P.churnStart)) * fullpayShareByCohort[v - 1];
     out.profiles[i] = prof;

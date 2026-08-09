@@ -398,3 +398,218 @@ new TEST 14a-14f), `audit2.js` (all money checks passed, including new MONEY TES
 `reduction.js` (both variants passing to worst rel error ~2e-15 with the minimal
 `cureToRevBal: false` edit), cockpit assembly (offline-hardened, zero external URLs), and
 `check_consistency.py` (75/75 arrays, JS/Python worst relative delta `0.00e+00`).
+
+## Milestone 5b package (a) state (EMI sub-book deleted; `cureToRevBal:false` redefined)
+
+**EMI ("equated monthly instalment" conversion) has been REMOVED from both engines
+entirely.** It was a relic of the RLC revolving-digital-credit fork with no place in a
+physical credit-card model — there is no EMI product being modelled here, and the
+engine had been carrying its full amortization machinery (`emiSched`, the `s3`/`s6`/
+`bInt`/`bPrin` blended schedule, `emiOrig`/`emiInt`/`emiPrin`/`emiDef`/`emiOut`, `revConv`
+conversion-fee revenue, `dBlend` blended default rate) since the original RLC fork, unused
+by the actual card product being priced. Package (a) is the deletion itself; a
+`model_5b_frozen.js`-based bit-for-bit pinning gate was scoped as a separate package (b)
+and is not part of this section.
+
+- **Six output arrays no longer published**: `emiOrig`, `emiInt`, `emiPrin`, `emiDef`,
+  `emiOut`, `revConv`. Both `src/model.js` and `src/engine_v5.py` drop them from their key
+  lists (70 array keys now, down from 75 — `tests/check_consistency.py`'s CHECK 4 comment
+  updated accordingly), not merely zeroed out — a consumer reading these keys now gets
+  `undefined`/`KeyError`, a deliberate hard signal rather than a silent stale zero.
+- **`plannedEmi`/`convFee`/`t3`/`dPl`/`eclEmi` are no longer read anywhere in either
+  engine**, but are kept as `DEFAULTS` keys (not deleted) — the same precedent already set
+  for other retired inputs (`floatm`, `revolveRate`/`payRate`, see Milestone 3c). Deleting
+  the keys outright would silently shrink the `DEFAULTS` key set `check_consistency.py`
+  CHECK 2 guards and break historical Excel-builder rows that still reference them. `dCu`
+  is explicitly NOT retired — it is not EMI-specific and still feeds `dqDenom` every month.
+- **`cureToRevBal:false` is REDEFINED, not removed.** Before this package, `false`
+  reproduced the pre-Milestone-5a engine bit-for-bit (`cureE` fed an EMI conversion). With
+  EMI gone, that historical meaning is impossible to preserve, so `false` now means: cured
+  balance (`cureE`) exits the model via an **immediate charge-off straight into `ncl`**, with
+  **no recovery lag** (booked as `cureEChargeOff`, deliberately NOT routed through `co`/
+  `coHist`, so it can never earn a lagged `P.rec` recovery the way a normal charge-off
+  does). This makes `cureToRevBal:false` **strictly more conservative** than `:true` (cured
+  money is written off outright rather than becoming a performing, interest-earning
+  balance) — the same conservative direction the flag was always meant to represent, just
+  re-grounded on a mechanic that still exists post-EMI-deletion. `:true` remains the live
+  default (Master decision, Milestone 5a), unaffected mechanically by this redefinition.
+- **Account-side symmetry preserved under the redefinition**: `emiResAcct` is renamed
+  `cureEAcct` (the same hzE-hazard blocked-account population, no longer "resolved via
+  EMI"). Under `:true` it still returns to good standing and lands in `segAcct[2]`,
+  mirroring `segBal[2] += cureE` on the money side. Under `:false` it now exits via
+  charge-off (`coAcct`) instead, mirroring `cureEChargeOff` on the money side, and is NOT
+  added to `goodAcct`. `sum(segAcct) == goodAcct` continues to hold structurally in both
+  branches (`audit.js` TEST 12's guard).
+- **A genuine, disclosed revenue loss, reported not offset.** Deleting EMI also deletes its
+  revenue (`revConv`, `emiInt`) with no replacement — cumulative NI moved from Milestone
+  5a's -₱408.19m to -₱482.17m, a -₱73.99m widening, the opposite direction of every prior
+  re-baseline in this file. Reconciled line by line (cumulative, 36 months, old vs new):
+  `revTot` -₱113.96m (dominant: `revConv` -₱68.51m and `emiInt` -₱102.67m only partially
+  offset by +₱57.22m more `revInt`, since `stmtResidual` no longer subtracts the EMI leg
+  `planned`), `grt` +₱5.70m, `cof` +₱5.81m, `ncl` +₱40.25m (`emiDef` is gone entirely), `opex`
+  -₱11.78m (bigger revolving book raises `collC`). Net -₱73.99m, matching the observed
+  swing to the cent. This is the expected, correct cost of removing a feature the product
+  never actually has — do not read the widened loss as a regression to "fix."
+- **Test-suite consequences, all re-scoped honestly, not silently deleted.** `audit.js`
+  TEST 14a (flag-off invariance vs the frozen 3d fixture) and TEST 14d (cureE vs `emiOrig`
+  double-count) are RETIRED — their subjects no longer exist post-deletion; the retirement
+  reasoning is recorded in place, in the file, not scrubbed. `audit2.js` MONEY TEST A/D/E
+  formulas are updated (not retired — the identities themselves, `revTot`/`ncl`/`assets`,
+  are still live and worth pinning exactly, just with one fewer term each). MONEY TEST G
+  ("EMI schedule conserves principal") is RETIRED outright — its entire subject was the EMI
+  amortization schedule itself. MONEY TEST L2 (`emiOut` strictly smaller at `:true` than
+  `:false`) is RETIRED — `emiOut` no longer exists under either flag setting.
+  `tests/reduction.js`, the Milestone 3c degenerate-reduction PRIMARY GATE, is RETIRED as a
+  whole file (its frozen comparison target, `tests/fixtures/model_3b_frozen.js`, contains
+  EMI by construction and can no longer be reproduced under the redefined `:false`) — the
+  original `runReduction()`/VARIANT-1/VARIANT-2 code is preserved in git history at this
+  file's pre-5b state, not deleted outright, and the file still runs (as a retirement stub,
+  exiting 0) so it does not break the `make.ps1 all` pipeline.
+- **A brand-new acceptance proof replaces the retired reduction gate**: `audit.js` TEST 15
+  compares `simulate(DEFAULTS)` (with EMI-reading code entirely absent from the engine)
+  against `tests/fixtures/model_5b_inert.js` — a frozen DATA snapshot of the PRE-deletion
+  engine (commit `a8645c9`) run under `plannedEmi:0, convFee:0`, an override independently
+  verified to make EMI economically inert (all six EMI-related series identically 0 for 36
+  months) before the deletion. Every surviving array/scalar must match to 1e-12; the six
+  deleted keys are excluded by name (checked for absence, not silently skipped). This proves
+  the deletion changed nothing except removing dead computation — a stronger, more direct
+  proof than a passive "nothing else moved" claim.
+- **The central finding is unchanged.** Losses are comparatively resistant, demand is
+  fragile, and willingness-to-pay requires a pilot. Removing a product feature the physical
+  card was never going to have does not bear on that finding; the widened cash-basis loss
+  reported above is a bookkeeping consequence of deleting dead-weight revenue, not new
+  evidence about demand or credit risk.
+- **Open / flagged for later:** package (b) — a `model_5b_frozen.js`-based bit-for-bit
+  pinning gate to serve as the new PRIMARY regression gate now that `tests/reduction.js` is
+  retired — was scoped but not implemented in this package; `audit.js` TEST 15's
+  acceptance proof (above) is the interim gate.
+
+Validated end-to-end (contemporaneously with Milestone 7, since the two were integrated
+together — see Milestone 7 below for the exact command sequence and outputs): `audit.js`
+(TEST 14a/14d retired notes present, TEST 15 acceptance proof passing to 1e-12), `audit2.js`
+(MONEY TEST A/D/E updated identities, MONEY TEST G/L2 retirement notes present, all
+passing), `reduction.js` (retirement stub exits 0), and `check_consistency.py` CHECK 4
+(70/70 JS/Python array key parity, down from 75, worst relative delta `0.00e+00`).
+
+## Milestone 7 state (annual-fee revenue — the first in-horizon breakeven)
+
+**A new annual-fee revenue line (`annFeeRev`) has been added to both engines, billed to
+surviving accounts at their 12/24/36-month anniversaries and wired additively into `pretax`
+and `ptS`, controlled by a new `annualFee`/`annualFeeOn` DEFAULTS pair.** `annualFee` is a
+PLACEHOLDER (₱2,000/year) sourced from real Philippine issuer fee tables, and `annualFeeOn`
+defaults `true`. This is the same shape of change as Milestone 3d's rewards accrual — a new,
+explicitly uncalibrated revenue/cost line with a documented toggle — but on the revenue side
+of the ledger instead of the cost side, and its magnitude is large enough that it changes the
+model's headline breakeven status for the first time.
+
+- **Research sourcing.** `docs/research/ph-card-annual-fees.md` is a new sourced document.
+  BPI's rates-and-fees page (200, full "Card membership fees" table) is the primary source:
+  fees ranging from ₱110/month (Edge) to ₱5,500/year (Signature), with several free-forever
+  products (eCredit, Free+). Its section intro text — "Incurred yearly or monthly after the
+  first year of card ownership, upon the card's anniversary date" — directly grounds the
+  billing-at-anniversary mechanic below. UnionBank's cards-fees page returned 403 Forbidden
+  (plain fetch and a retried Chrome User-Agent), consistent with the same UnionBank/Akamai
+  block already recorded against the Milestone 3d rewards research — no UnionBank annual-fee
+  figures exist in this model. Security Bank (full fee table by tier, explicit "Waived annual
+  fee for the first year" clause, one tier "No Annual Fee Forever") and RCBC ("No Annual Fee
+  on your First Year!", no renewal figure) corroborate the same first-year-waiver,
+  anniversary-billing pattern as optional third/fourth-issuer checks.
+- **`annualFee` DEFAULT = ₱2,000/year** — the Security Bank Classic entry-tier figure, close to
+  the BPI mass-market cluster midpoint. This is a single entry-tier reference point, not a
+  blended average across issuers or tiers, and is explicitly flagged PLACEHOLDER pending
+  further calibration, the same discipline `ichgDom`/`apr`/`rwdEarnRate` already carry.
+- **Billing mechanic: charged at account age 12, 24, and 36 only, never at origination.**
+  The billed population is `tot[v-1]*surv` — the same vintage-level, churn-survival-only
+  account count already used for `act`, but deliberately WITHOUT the further usage-based
+  dampening `act` applies, since this is a stock (membership) fee, not a usage fee. Per-vintage
+  charge-off is not tracked in this model (charge-off status lives only at the portfolio level,
+  `goodAcct`/`blkAcct`), so the billed population at each anniversary is a modest overstatement
+  — it includes some accounts that will charge off before their next anniversary but had not
+  yet done so at the moment of billing. This is the same class of structural approximation the
+  existing `act`/`billed`/`lossP0` calculations already make elsewhere in the vintage loop, not
+  a new one.
+- **Disclosed simplifications, both inflating the headline in the same direction.** (1)
+  `annFeeRev` is kept OUT of `revTot`/the GRT tax base, added as its own line directly in
+  `pretax`/`ptS` — mirroring the existing `rwd`/fraud precedent — which means annual-fee
+  revenue is not subject to gross receipts tax in this model; real-world GRT treatment of card
+  fee income was not verified. (2) The model books the fee as fully billed == fully collected
+  at every anniversary, with no waiver, write-off, or non-collection modeled (e.g. a
+  cardholder who cancels right at the anniversary, disputes the fee, or whose fee itself goes
+  delinquent). No sourced fee-collection/write-off rate exists, so none was fabricated — the
+  gap is disclosed here instead. Both simplifications overstate `annFeeRev`/NI relative to
+  reality, in the same direction as each other.
+- **Headline economic result.** At DEFAULTS (`annualFee: 2000`, `annualFeeOn: true`),
+  cumulative `annFeeRev` reaches **₱621.16m by M36**. Cash-basis cumulative NI at M36 moves
+  from **-₱482.17m** (`annualFeeOn:false`) to **+₱73.87m** (`annualFeeOn:true`), a shift of
+  **+₱556.04m** — smaller than the gross ₱621.16m fee revenue because CIT (25%) now bites in
+  months where cash-basis `pretax` turns positive, a genuine consequence of crossing into
+  profitability, not a defect. Statutory-basis cumulative NI moves from **-₱715.21m** to
+  **-₱124.93m** (shift **+₱590.28m**, closer to the gross figure because the statutory basis's
+  heavier ECL/provisioning drag keeps `ptS` negative for more of the horizon, so CIT bites less
+  often there). Toggling `annualFeeOn:true` also flips `beCash` (null → **M31**) and `beOp`
+  (null → **M29**) into in-horizon breakeven for the first time in this model's history.
+  `beStat` stays `null` under both toggle settings — the statutory basis's heavier
+  ECL/provisioning drag is not overcome by the added fee revenue alone. Toggling
+  `annualFeeOn:false` reproduces the pre-Milestone-7 baseline exactly, including every other
+  published array/scalar byte-identically (see TEST 16b below) — `annFeeRev` has zero feedback
+  into billing, credit risk, or funding.
+- **Three test re-scopes, same discipline as Milestone 5a's own test-scope judgment calls —
+  re-baselined honestly with a documented reconciliation, not silently patched.**
+  1. **TEST 8** — the breakeven assertions (`beCash`/`beOp` previously expected `null`) and
+     the pinned cumulative-NI-M36 target (`-₱482.17m`) were stale once DEFAULTS crossed into
+     in-horizon profitability; re-baselined to the new DEFAULTS state.
+  2. **TEST 13c** — previously compared `cumOp` (untaxed pretax accumulation) against `cumStat`
+     (CIT-taxed `niStat` accumulation) directly, which accidentally relied on DEFAULTS staying
+     loss-making (CIT's `max(pretax,0)` term never firing) to serve as a clean proxy for
+     "does `rwd` create a cash/stat timing gap." With `annFeeRev` pushing DEFAULTS into profit
+     while a `rwdEarnRate` probe run does not, CIT now bites asymmetrically and breaks that
+     proxy. Fixed by comparing the CIT-blind quantity directly — cumulative `(prov-ncl)`,
+     algebraically equal to `pretax-ptS` with `rwd`/`annFeeRev` cancelling exactly on both
+     sides (verified 0 exact diff between the two probe runs). A test-precision fix, not a
+     weakening: the actual invariant (same-month `rwd`/`annFeeRev` recognition on both bases)
+     still holds and is now tested more directly than before.
+  3. **TEST 15** (the Milestone 5b inert-fixture bit-exact acceptance proof) — the frozen
+     fixture predates `annFeeRev` entirely. The comparison now runs
+     `simulate({...DEFAULTS, annualFeeOn:false})` instead of bare `DEFAULTS`, preserving the
+     test's original intent (proving the EMI deletion changed nothing else) without being
+     invalidated by this later, unrelated feature.
+  `tests/audit2.js` MONEY TEST B and MONEY TEST K were extended with `+annFeeRev` in their
+  reconstructed `pretax`/`ptS` identities — not a re-scope, just adding the new term the two
+  identities were always supposed to include.
+- **Two new independent-verification tests, added post-review to close a reviewer-flagged
+  gap (missing term-level test for `annFeeRev`).**
+  - **TEST 16a** reconstructs `annFeeRev` independently from the PUBLISHED `newAcc` array and
+    `DEFAULTS.churn`/`churnStart`/`annualFee`/`annualFeeOn` — `sum over ages {12,24,36} of
+    newAcc[v-1] * (1-churn)^max(0,age-churnStart) * annualFee` — without ever reading the
+    engine's own `annFeeRev` computation back at itself, mirroring the TEST 13a discipline
+    already applied to `rwd`. Exact match (0.00e+0) every month.
+  - **TEST 16b** directly asserts the `annualFeeOn` toggle isolation: diffs every published
+    array/scalar between `annualFeeOn:true` and `annualFeeOn:false` except the 15 keys the
+    toggle is expected to move (`annFeeRev`, `pretax`, `ni`, `cum`, `cumOp`, `niStat`,
+    `cumStat`, `beCash`/`beStat`/`beOp` and their `Sust` variants, `peakDD`, `peakDDStat`) and
+    asserts zero diff on the other 55 — 70 keys checked total, worst rel error 0.00e+0. This
+    backs, with an actual assertion rather than a comment claim, the premise TEST 15's
+    baseline-substitution relies on.
+- **The central finding is unchanged and must not be read as resolved by this milestone.**
+  Losses are comparatively resistant, demand is fragile, and willingness-to-pay requires a
+  pilot. This milestone's in-horizon breakeven is a structurally correct mechanic responding to
+  an explicitly uncalibrated PLACEHOLDER fee level (`annualFee: 2000`), not a
+  demand-elasticity finding — it says nothing about whether ₱2,000/year is a fee Philippine
+  cardholders would actually accept, which remains exactly the pilot question this model has
+  never been able to answer on its own.
+- **Open / flagged for later:** the cockpit UI toggle for `annualFee`/`annualFeeOn` is
+  deferred to a follow-up round — `src/cockpit_template.html` was not touched by this
+  milestone. The GRT-exclusion and fee-collection (no waiver/write-off) simplifications above
+  are both named risks, both overstating NI in the same direction, and both currently
+  unresolved for lack of a sourced correction rate.
+
+Validated end-to-end at HEAD on this checkpoint: `node build/regen_reference.js` (70 arrays,
+`beCash=31 beStat=null beOp=29`, cum NI M36 = ₱73.9m), `node tests/audit.js` (ALL CHECKS
+PASSED, including new TEST 16a/16b and the three re-scoped tests above), `node tests/audit2.js`
+(ALL MONEY CHECKS PASSED, including the extended MONEY TEST B/K identities), `node
+tests/reduction.js` (ALL REDUCTION CHECKS PASSED — 0 checks run, retired since Milestone 5b
+package a, unaffected by this change), `python build/assemble_cockpit.py` (`assembled
+dist\RLC_Cockpit.html`, 156,677 bytes, offline-hardened, 0 external URLs, all 4 script blocks
+parse), and `python tests/check_consistency.py` (ALL CONSISTENCY CHECKS PASSED — CHECK 4 shows
+70/70 JS/Python array parity, worst relative delta 0.00e+00, `beCash`/`beStat`/`beOp` exact
+match both engines).

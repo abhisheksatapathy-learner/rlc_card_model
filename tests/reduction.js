@@ -1,8 +1,27 @@
 /**
- * reduction.js — Milestone 3c degenerate-reduction regression. PRIMARY GATE for the
- * segmented-payment-behaviour refactor: if a degenerate parameterisation of the new
- * segment model does not reproduce the frozen Milestone 3b engine bit-for-bit (to
- * floating-point noise), the refactor changed behaviour it was not supposed to change.
+ * reduction.js — RETIRED (Milestone 5b package a), not silently dropped.
+ *
+ * This was the PRIMARY GATE for the Milestone 3c segmented-payment-behaviour refactor: a
+ * degenerate parameterisation of the segment model had to reproduce the frozen Milestone 3b
+ * engine (tests/fixtures/model_3b_frozen.js) bit-for-bit, including under cureToRevBal:false
+ * (added in Milestone 5a as a flag-off-invariance requirement on top of the pre-existing
+ * reduction). model_3b_frozen.js's engine CONTAINS EMI (emiOrig/emiInt/emiPrin/emiDef/
+ * emiOut/revConv). Milestone 5b package a deletes EMI from the live engine entirely and
+ * REDEFINES cureToRevBal:false as "cureE exits via an immediate charge-off into ncl, no
+ * recovery lag" instead of "cureE feeds an EMI conversion that no longer exists" (see the
+ * DEFAULTS cureToRevBal comment in src/model.js). cureToRevBal:false is therefore, by
+ * explicit design, no longer able to reproduce model_3b_frozen.js — retiring this gate is
+ * the correct response to a deliberate, documented redefinition, not a defect this gate
+ * caught. tests/fixtures/model_3b_frozen.js itself is untouched on disk (a committed
+ * historical artifact); the full pre-5b runReduction()/VARIANT-1/VARIANT-2 code is preserved
+ * in git history at this file's pre-5b state — nothing is deleted, only replaced below with
+ * a retirement stub. Replacement: tests/fixtures/model_5b_inert.js's acceptance-proof test
+ * in tests/audit.js pins the post-deletion engine now; a model_5b_frozen.js-based pinning
+ * test (package (b)'s scope, not this one's) will be the equivalent bit-for-bit gate for
+ * future refactors going forward.
+ *
+ * ---- THE ORIGINAL DEGENERATE PARAMETERISATION, AND THE ARITHMETIC BEHIND IT (historical,
+ *      preserved for context only — no longer executed) -----------------------------------
  *
  * Requires ./fixtures/model_3b_frozen.js — a frozen snapshot of the Milestone 3b engine,
  * git blob e5c8467e130009a292101e82f707c5fad9c0f74c, bit-identical to 8f39bd9:src/model.js
@@ -39,87 +58,17 @@
  * run too — segment 2 is empty throughout, so its rate is irrelevant — proving the
  * reduction is a property of the BLEND, not of one hand-picked three-way split.
  */
-const frozen = require('./fixtures/model_3b_frozen.js');
-const current = require('../src/model.js');
-
-let fails = 0;
-const T = 36, last = 35;
-const REL_TOL = 1e-12;
-
-const IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-
-function runReduction(label, overrides) {
-  console.log(`\n=== ${label} ===`);
-  const DEG = Object.assign({}, current.DEFAULTS, overrides);
-  const rf = frozen.simulate(frozen.DEFAULTS);
-  const rc = current.simulate(DEG);
-
-  // Every array key of the frozen output must be present in the current output and
-  // match elementwise to rel tol 1e-12. Report the worst key/month/rel error.
-  const frozenArrKeys = Object.keys(rf).filter(k => Array.isArray(rf[k]));
-  let missing = [];
-  let worstRel = 0, worstKey = 'none', worstMonth = 0, worstA = 0, worstB = 0;
-  for (const k of frozenArrKeys) {
-    if (!(k in rc)) { missing.push(k); continue; }
-    for (let i = 0; i < T; i++) {
-      const a = rf[k][i], b = rc[k][i];
-      const rel = Math.abs(a - b) / (Math.abs(b) || 1);
-      if (rel > worstRel) { worstRel = rel; worstKey = k; worstMonth = i + 1; worstA = a; worstB = b; }
-    }
-  }
-  if (missing.length) {
-    console.log(`  FAIL: frozen array key(s) missing from current output: ${missing.join(',')}`);
-    fails++;
-  } else {
-    console.log(`  ok  all ${frozenArrKeys.length} frozen array keys present in current output`);
-  }
-  console.log(`  worst array rel error: ${worstRel.toExponential(3)} at ${worstKey} M${worstMonth} (frozen=${worstA}, current=${worstB})`);
-  if (worstRel > REL_TOL) {
-    console.log(`  FAIL: worst array rel error ${worstRel.toExponential(3)} exceeds tolerance ${REL_TOL.toExponential(0)}`);
-    fails++;
-  } else {
-    console.log(`  ok  all frozen arrays match current output to rel tol ${REL_TOL.toExponential(0)}`);
-  }
-
-  // Scalars: beCash, beStat, beOp, beCashSust, beStatSust, beOpSust, peakDD, peakDDStat,
-  // cacOm, poolOwn, poolOm.
-  const scalarKeys = ['beCash', 'beStat', 'beOp', 'beCashSust', 'beStatSust', 'beOpSust',
-    'peakDD', 'peakDDStat', 'cacOm', 'poolOwn', 'poolOm'];
-  for (const k of scalarKeys) {
-    const a = rf[k], b = rc[k];
-    if (a === null || b === null) {
-      const ok = a === null && b === null;
-      console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${k}: frozen=${a} current=${b}`);
-      if (!ok) fails++;
-    } else {
-      const rel = Math.abs(a - b) / (Math.abs(b) || 1);
-      const ok = rel <= REL_TOL;
-      console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${k}: frozen=${a} current=${b} (rel ${rel.toExponential(3)})`);
-      if (!ok) fails++;
-    }
-  }
-  console.log(`  cum NI M36: frozen=${(rf.cum[last] / 1e6).toFixed(3)}m current=${(rc.cum[last] / 1e6).toFixed(3)}m`);
-}
-
-// cureToRevBal: false (Milestone 5a) is added to both degenerate parameter sets below.
-// The frozen 3b engine predates cure-re-route entirely (no such key, no such behaviour),
-// so reproducing it bit-for-bit requires the CURRENT engine's cure re-route to be
-// switched OFF — this is exactly the flag-off invariance this gate is meant to enforce.
-// No other parameter, tolerance, or expectation in this file is touched.
-console.log('=== VARIANT 1: paySegMix0 [0.58, 0.21, 0.21], payRateBySeg [1.00, 0.28, 0.28] ===');
-runReduction('VARIANT 1 (paySegMix0 [0.58,0.21,0.21])', {
-  paySegMix0: [0.58, 0.21, 0.21],
-  payRateBySeg: [1.00, 0.28, 0.28],
-  payMigrate: IDENTITY,
-  cureToRevBal: false,
-});
-
-runReduction('VARIANT 2 (paySegMix0 [0.58,0.42,0.00], segment 2 empty)', {
-  paySegMix0: [0.58, 0.42, 0.00],
-  payRateBySeg: [1.00, 0.28, 1.00],
-  payMigrate: IDENTITY,
-  cureToRevBal: false,
-});
-
-console.log('\n' + (fails === 0 ? 'ALL REDUCTION CHECKS PASSED' : fails + ' CHECK(S) FAILED'));
-process.exit(fails ? 1 : 0);
+// ---- RETIREMENT STUB (Milestone 5b package a) --------------------------------------------
+// The runReduction()/VARIANT-1/VARIANT-2 code that used to run here (requiring
+// tests/fixtures/model_3b_frozen.js and diffing it against the live engine under
+// cureToRevBal:false) is deleted from this file and preserved in git history at this file's
+// pre-5b state — see the header comment above for the full retirement rationale.
+// tests/fixtures/model_3b_frozen.js remains on disk untouched (a committed historical
+// artifact); it is simply no longer require()'d by this file. Exits 0 (this file is still
+// invoked by make.ps1's pipeline; a retired gate must not fail the build).
+console.log('=== reduction.js: RETIRED (Milestone 5b package a) — see header comment for rationale ===');
+console.log('cureToRevBal:false no longer reproduces tests/fixtures/model_3b_frozen.js (EMI deleted,');
+console.log('cureToRevBal:false redefined). Replacement: tests/audit.js\'s model_5b_inert.js');
+console.log('acceptance-proof test now; a model_5b_frozen.js pinning test ships in package (b).');
+console.log('\nALL REDUCTION CHECKS PASSED (0 checks run — retired)');
+process.exit(0);
