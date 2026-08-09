@@ -213,3 +213,82 @@ variants), `assemble_cockpit.py` (offline-hardened, zero external URLs), and
 referred to in-progress design state at that point in the branch's history, not to a
 currently broken pipeline — the checkpoint on top of it resolves it, and the milestone is
 substantively complete, pending only the Master's ship/no-ship call.
+
+## Milestone 3d state (rewards accrual)
+
+**Rewards are the last missing P&L leg, added as an earn-rate accrual against spend.** Every
+month, `eligibleSpend = billed * rwdEligibleShare` and `rwd = eligibleSpend * rwdEarnRate`.
+`billed` is reused DIRECTLY — the identical spend base `revIchg` (interchange) is computed on,
+never a recomputed parallel expression — and `audit.js` TEST 13b pins the two bases equal
+every month by independently reconstructing "billed" from each of `revIchg` and `rwd` via
+their own known rates and asserting they agree (worst rel error `1.33e-16` at DEFAULTS-plus-
+override). `rwd` is wired into both P&L bases as a cost: `pretax = revTot - grt - cof - ncl -
+fraud - opex - rwd` and, symmetrically, `ptS` (which feeds `niStat`/`cumStat`).
+
+- **Deliberately no redemption liability, no breakage, no points inventory.** This implicitly
+  assumes 100% eventual redemption at full accrued value, which OVERSTATES rewards cost
+  relative to any real program (which breakages some points and never redeems 100%). The
+  direction of the resulting error is known and accepted, not modelled away — a genuine
+  redemption-liability milestone (deferred, not scheduled) would refine this into an actual
+  points-inventory model with breakage assumptions.
+- **Cash timing:** the rewards cash outflow is recognised in the SAME month as the accrual, so
+  cash and statutory stay coincident for this one line specifically (unlike credit cost, which
+  diverges across bases via `prov`/ECL — see the Milestone 3b cash/statutory residual note
+  above). `audit.js` TEST 13c asserts the `cumOp - cumStat` gap is unaffected by `rwdEarnRate`,
+  confirming this line never drives the two bases apart.
+- **Shipped default `rwdEarnRate: 0`, by EXPLICIT DECISION, not an oversight.**
+  `docs/research/ph-card-rewards-benchmarks.md` sources PH card earn rates (clustering around
+  1 point per PHP20-35) but explicitly does NOT source per-point redemption value for any
+  card, so no defensible effective cost rate is derivable from that research. Shipping any
+  non-zero `rwdEarnRate` would fabricate a cost with false precision behind a launch decision.
+  Zero is the honest placeholder until Section B of that research document (redemption value)
+  is filled — no number from that document was copied into `DEFAULTS`.
+- **Consequence for every other headline figure in this file: the shipped baseline still
+  OMITS rewards cost entirely and must not be read as a complete P&L.** The 3c figure of
+  cumulative NI ~-₱434m at M36, and every other cumulative-NI figure quoted in the 3a/3b/3c
+  sections above, predates a real rewards charge. Rewards is the reason those numbers are
+  still, if anything, optimistic — not the other way around.
+- **`rwdEligibleShare: 1.0`** — share of billed spend that actually earns rewards. Real card
+  programs exclude quasi-cash, government payments, utilities, balance transfers, etc.; this
+  model does not model any such exclusion yet. PLACEHOLDER at 1.0, conservative in the COST
+  direction (overstates eligible spend, and therefore overstates rewards cost).
+- **`tests/reduction.js` passes UNCHANGED**, proving `rwdEarnRate: 0` is genuinely inert: the
+  segmented model still reduces to the frozen Milestone 3b engine bit-for-bit (worst rel error
+  ~2e-15, both tested variants), exactly as before this milestone touched the engine.
+- **Illustrative (NOT calibrated, NOT a recommendation) sensitivity sweep** of `rwdEarnRate`
+  over `{0, 0.0025, 0.005, 0.01}` of eligible spend (`tests/audit.js` TEST 13d), showing the
+  cost line's LEVERAGE — reported against cumulative interchange income at M36 (₱253.72m)
+  since interchange itself remains a Milestone 2 placeholder, so the ratio, not the absolute
+  peso figure, is the decision-relevant quantity (cum interchange income M36 = ₱253.82m at
+  DEFAULTS):
+
+  | `rwdEarnRate` | cum NI M36 (cash) | cum rewards cost M36 | rewards cost as % of cum interchange income |
+  |---|---|---|---|
+  | 0 (shipped) | -₱434.21m | ₱0.00m | 0.0% |
+  | 0.0025 | -₱471.17m | ₱36.96m | 14.6% |
+  | 0.005 | -₱508.13m | ₱73.91m | 29.1% |
+  | 0.01 | -₱582.04m | ₱147.83m | 58.2% |
+
+  Even the smallest illustrative probe (0.25% of eligible spend) already consumes roughly a
+  seventh of interchange income, and the largest probe (1%) would consume more than half of
+  it — interchange income has real leverage exposure to this cost line even at small rates.
+  These are leverage probes only, NOT derived from the sourced earn rates (no redemption value
+  exists to convert points-per-peso into an effective cost fraction) — do not cite them as a
+  proposed `rwdEarnRate`, and do not treat their absence at DEFAULTS as evidence the product is
+  more viable than it is.
+- **The central finding is unchanged and, if anything, reinforced:** losses are comparatively
+  resistant, demand is fragile, and willingness-to-pay requires a pilot. Adding a real,
+  non-zero rewards cost in a future milestone (once redemption value is sourced) will only
+  widen the loss shown at DEFAULTS, not narrow it — Milestone 3d intentionally ships the
+  rewards MECHANISM without the calibrated COST, so that mechanism, wiring, and parity are all
+  validated ahead of a number the model does not yet have grounds to assert.
+- **Scope discipline:** this milestone did not touch the revolving/segment logic, the `dq[]`
+  cascade, or cured-balance behaviour. The Milestone 3b/3c item about a cured delinquent
+  balance not returning to `revBal` remains open and untouched — still explicitly NOT decided
+  here, same as when 3c carried it forward.
+
+Validated end-to-end at HEAD on this checkpoint: `audit.js` (all checks passed, including new
+TEST 13a-13d), `audit2.js` (all money checks passed, including new MONEY TEST K),
+`reduction.js` (unchanged, both variants passing to worst rel error ~2e-15), cockpit assembly
+(offline-hardened, zero external URLs), and `check_consistency.py` (75/75 arrays, JS/Python
+worst relative delta `0.00e+00`).

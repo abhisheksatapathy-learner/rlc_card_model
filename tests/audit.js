@@ -521,5 +521,94 @@ for(let s=0;s<3;s++) worstPss=Math.max(worstPss,Math.abs(pssNext[s]-pss[s])/(Mat
 approx(worstPss,0,1e-9,'paySegStationary == paySegStationary x payMigrate (fixed point, actual worst rel '+worstPss.toExponential(2)+')');
 console.log('   paySegStationary:',pss.map(x=>x.toFixed(7)).join(', '),'(analytical: 0.4166667, 0.3333333, 0.2500000)');
 
+console.log('\n=== TEST 13: REWARDS ACCRUAL (Milestone 3d) ===');
+// rwdEarnRate ships at 0 in DEFAULTS by explicit decision (see the DEFAULTS comment) —
+// r.rwd is identically 0 every month at DEFAULTS, so testing only against `r` would prove
+// nothing. Everything below runs an independent simulate() with a NON-ZERO rwdEarnRate so
+// the assertions are genuinely exercised.
+const rwdRate = 0.01;
+const rr = simulate(Object.assign({}, DEFAULTS, { rwdEarnRate: rwdRate }));
+
+console.log('\n--- TEST 13a: NON-TAUTOLOGICAL — rwd RECONSTRUCTED FROM PUBLISHED billed, INDEPENDENT OF THE ENGINE\'S INTERNAL rwd COMPUTATION ---');
+// expected is built purely from rr.billed (a published array the engine also uses for
+// revIchg) and the DEFAULTS/override rate/share — never read back from rr.rwd itself.
+let worstRwd = 0, worstRwdT = 0;
+for (let i = 0; i < T; i++) {
+  const expected = rr.billed[i] * DEFAULTS.rwdEligibleShare * rwdRate;
+  const rel = Math.abs(rr.rwd[i] - expected) / (Math.abs(expected) || 1);
+  if (rel > worstRwd) { worstRwd = rel; worstRwdT = i + 1; }
+}
+approx(worstRwd, 0, 1e-12, 'rwd[t] == billed[t] * rwdEligibleShare * rwdEarnRate every month (reconstructed from published billed, not from rwd itself)');
+console.log('   worst monthly rel error:', worstRwd.toExponential(2), 'at M' + worstRwdT);
+
+console.log('\n--- TEST 13b: SHARED SPEND BASE — rewards and interchange accrue on the IDENTICAL billed series ---');
+// Two INDEPENDENT published arrays (revIchg and rwd) each imply a "billed" figure once you
+// divide out their respective known rate. If rewards ever accrued on a recomputed parallel
+// spend expression instead of reusing `billed` directly, these two implied series would
+// diverge even though both individually looked plausible. ichgRate > 0 at DEFAULTS (checked
+// below) so the division is safe.
+const ichgRate = (1 - DEFAULTS.intlShare) * DEFAULTS.ichgDom + DEFAULTS.intlShare * DEFAULTS.ichgIntl;
+approx(ichgRate > 0 ? 1 : 0, 1, 0, 'blended interchange rate is > 0 (division below is well-defined)');
+const rwdDenom = DEFAULTS.rwdEligibleShare * rwdRate;
+let worstBase = 0, worstBaseT = 0;
+for (let i = 0; i < T; i++) {
+  const billedFromIchg = rr.revIchg[i] / ichgRate;
+  const billedFromRwd = rr.rwd[i] / rwdDenom;
+  const rel = Math.abs(billedFromIchg - billedFromRwd) / (Math.abs(billedFromIchg) || 1);
+  if (rel > worstBase) { worstBase = rel; worstBaseT = i + 1; }
+}
+approx(worstBase, 0, 1e-9, 'billed implied by revIchg == billed implied by rwd, every month (pins the shared spend base)');
+console.log('   worst monthly rel error:', worstBase.toExponential(2), 'at M' + worstBaseT);
+// Both implied series must also equal the actually-published billed array — otherwise the
+// two could agree with each other while both being wrong.
+let worstBasePub = 0, worstBasePubT = 0;
+for (let i = 0; i < T; i++) {
+  const billedFromRwd = rr.rwd[i] / rwdDenom;
+  const rel = Math.abs(billedFromRwd - rr.billed[i]) / (Math.abs(rr.billed[i]) || 1);
+  if (rel > worstBasePub) { worstBasePub = rel; worstBasePubT = i + 1; }
+}
+approx(worstBasePub, 0, 1e-9, 'billed implied by rwd == published billed, every month');
+console.log('   worst monthly rel error:', worstBasePub.toExponential(2), 'at M' + worstBasePubT);
+
+console.log('\n--- TEST 13c: rwd WIRED INTO THE P&L AS A COST (both bases) ---');
+// With rwdEarnRate > 0 and every other DEFAULTS param unchanged, cumulative NI (both cash
+// and statutory) must be WORSE (lower) than the DEFAULTS run, and the two bases must diverge
+// from each other by exactly the (cash == statutory, same-month) rwd line — i.e. by nothing,
+// since decision 2 keeps this line coincident on both bases. Confirmed via the pretax/ptS
+// gap: cumOp - cumStat should be UNCHANGED by rwdEarnRate (rwd is subtracted identically and
+// unconditionally on both, unlike ncl/ecl which only affect the statutory basis via prov).
+approx(rr.cum[last] < r.cum[last] ? 1 : 0, 1, 0, 'cumulative cash NI M36 is lower with rwdEarnRate=' + rwdRate + ' than at DEFAULTS (rwd reduces NI)');
+approx(rr.cumStat[last] < r.cumStat[last] ? 1 : 0, 1, 0, 'cumulative statutory NI M36 is lower with rwdEarnRate=' + rwdRate + ' than at DEFAULTS (rwd reduces NI)');
+let worstCashStatGap = 0, worstCashStatGapT = 0;
+for (let i = 0; i < T; i++) {
+  const gapBase = r.cumOp[i] - r.cumStat[i];
+  const gapRwd = rr.cumOp[i] - rr.cumStat[i];
+  const rel = Math.abs(gapRwd - gapBase) / (Math.abs(gapBase) || 1);
+  if (rel > worstCashStatGap) { worstCashStatGap = rel; worstCashStatGapT = i + 1; }
+}
+approx(worstCashStatGap, 0, 1e-9, 'cumOp - cumStat gap unaffected by rwdEarnRate (same-month recognition on both bases, decision 2)');
+console.log('   worst monthly rel error:', worstCashStatGap.toExponential(2), 'at M' + worstCashStatGapT);
+
+console.log('\n--- TEST 13d: SENSITIVITY SWEEP — rwdEarnRate (ILLUSTRATIVE PROBES, NOT CALIBRATED, NOT A RECOMMENDATION) ---');
+// rwdEarnRate has no sourced value (see DEFAULTS comment): earn rates are sourced in
+// docs/research/ph-card-rewards-benchmarks.md but per-point redemption value is not, so no
+// defensible effective cost rate exists. These four points merely show the LEVERAGE of the
+// cost line — reported both in absolute cum NI M36 terms and as a percentage of cumulative
+// interchange income (the decision-relevant ratio, since interchange itself is a Milestone 2
+// PLACEHOLDER too) — they are not benchmarks and must not be read as a proposal for what
+// rwdEarnRate should ship at.
+const sweepPts = [0, 0.0025, 0.005, 0.01];
+console.log('   rwdEarnRate  cum NI M36 (cash)   cum rewards cost   % of cum interchange income');
+for (const rate of sweepPts) {
+  const rs = simulate(Object.assign({}, DEFAULTS, { rwdEarnRate: rate }));
+  let cumIchg = 0, cumRwd = 0;
+  for (let i = 0; i < T; i++) { cumIchg += rs.revIchg[i]; cumRwd += rs.rwd[i]; }
+  const pctOfIchg = cumIchg > 0 ? 100 * cumRwd / cumIchg : 0;
+  console.log('   ' + rate.toFixed(4).padStart(11) + '  P' + (rs.cum[last] / 1e6).toFixed(2).padStart(9) + 'm' +
+              '        P' + (cumRwd / 1e6).toFixed(2).padStart(7) + 'm' +
+              '            ' + pctOfIchg.toFixed(1) + '%');
+}
+approx(1, 1, 0, 'sensitivity sweep computed for rwdEarnRate in {0, 0.0025, 0.005, 0.01} of eligible spend (ILLUSTRATIVE leverage table above, not a calibration)');
+
 console.log('\n'+(fails===0?'ALL CHECKS PASSED':fails+' CHECK(S) FAILED'));
 process.exit(fails?1:0);

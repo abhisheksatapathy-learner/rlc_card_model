@@ -56,6 +56,32 @@ const DEFAULTS = {
   payMigrate: [[0.85, 0.12, 0.03],                // row-stochastic monthly migration, rows = FROM state
                [0.15, 0.70, 0.15],
                [0.05, 0.20, 0.75]],
+  // ---- Rewards (Milestone 3d) — earn-rate accrual against spend, PLACEHOLDER/UNCALIBRATED ----
+  // Rewards cost is recognised monthly as earned on spend: eligibleSpend = billed *
+  // rwdEligibleShare, rwd = eligibleSpend * rwdEarnRate. billed is the IDENTICAL spend base
+  // revIchg (interchange) is computed on — reused directly, never recomputed in parallel, so
+  // the two legs can never silently diverge (audit.js pins this). There is deliberately NO
+  // redemption liability, NO breakage, and NO points inventory — this is a simplification,
+  // not an oversight (implicitly assumes 100% redemption, which OVERSTATES cost, a known and
+  // conservative direction of error). Cash outflow is recognised in the SAME month as the
+  // accrual, so the cash and statutory bases stay coincident for this line — a genuine
+  // redemption-liability milestone (deferred, not scheduled) would refine this timing.
+  //
+  // rwdEarnRate ships at 0 by EXPLICIT DECISION. docs/research/ph-card-rewards-benchmarks.md
+  // sources earn rates for PH cards (they cluster around 1 point per PHP20-35) but NOT
+  // per-point redemption value for any card, so no defensible effective cost rate is
+  // derivable yet. Any non-zero default here would be a fabricated cost carrying false
+  // precision into a launch decision. Zero is the honest placeholder until Section B of that
+  // research doc is filled — the shipped baseline therefore STILL OMITS rewards cost and
+  // must not be read as a complete P&L. Do not copy a number from the research doc into this
+  // default; it would misrepresent sourced-earn-rate data as a calibrated effective cost.
+  rwdEarnRate: 0,
+  // rwdEligibleShare — share of billed spend that actually earns rewards (real card
+  // programs exclude quasi-cash, government payments, utilities, balance transfers, etc.).
+  // PLACEHOLDER at 1.0 = "no exclusions modelled yet", which is conservative in the COST
+  // direction (overstates eligible spend, and therefore overstates rewards cost, rather than
+  // understating it).
+  rwdEligibleShare: 1.0,
 };
 
 // Share of a segment's statement residual that is CARRIED rather than paid in full.
@@ -199,7 +225,7 @@ function simulate(P, shocks) {
     dqTot: M(), co: M(), recov: M(), cureF: M(), cureE: M(), penPool: M(), penColl: M(),
     emiOrig: M(), emiInt: M(), emiPrin: M(), emiDef: M(), emiOut: M(), floatA: M(), assets: M(),
     revConv: M(), revIchg: M(), revInt: M(), revTot: M(), revBal: M(), revRepaid: M(), revCarried: M(), revDq: M(),
-    grt: M(), cof: M(), ncl: M(), fraud: M(),
+    grt: M(), cof: M(), ncl: M(), fraud: M(), rwd: M(),
     cac: M(), bureauC: M(), kycC: M(), svcC: M(), txnC: M(), collC: M(), payC: M(), fixC: M(), schemeC: M(), opex: M(),
     pretax: M(), ni: M(), cum: M(), ecl: M(), prov: M(), niStat: M(), cumStat: M(),
     newAcc: tot.slice(), ownOrig: own, omOrig: om, profiles: M(), unitLoss: M(), cumOp: M(),
@@ -403,6 +429,15 @@ function simulate(P, shocks) {
     const revIchg = billed * ((1 - P.intlShare) * P.ichgDom + P.intlShare * P.ichgIntl);
     const revTot = revConv + revIchg + emiInt + penColl + revInt;
 
+    // ---- Rewards (Milestone 3d) — earn-rate accrual against spend ------------------------
+    // eligibleSpend reuses `billed` DIRECTLY — the exact same spend base revIchg above is
+    // computed on — never a recomputed parallel expression. If the two ever diverged the
+    // net-interchange economics would be silently meaningless; audit.js pins the two bases
+    // equal every month. No redemption liability/breakage/points inventory (see DEFAULTS
+    // comment): rwd is booked as both the accrual and the cash outflow in this SAME month.
+    const eligibleSpend = billed * P.rwdEligibleShare;
+    const rwd = eligibleSpend * P.rwdEarnRate;
+
     // assets & costs
     // ---- Float / funding (Milestone 3b) --------------------------------------------------
     // floatA previously funded the WHOLE statement (stmt * floatm) for a flat floatm months,
@@ -435,14 +470,17 @@ function simulate(P, shocks) {
     const schemeC = billed * P.schemeBps + actives * P.txnPer * P.schemeTxnFee;
     const opex = cac + bureauC + kycC + svcC + txnC + collC + payC + fixC + schemeC;
     const grt = revTot * P.grt;
-    const pretax = revTot - grt - cof - ncl - fraud - opex;
+    // rwd (Milestone 3d) is a cost line, symmetric with fraud — same-month cash and
+    // statutory recognition (decision 2), so it is subtracted identically in both pretax
+    // and ptS below with no separate ecl/prov treatment.
+    const pretax = revTot - grt - cof - ncl - fraud - opex - rwd;
     const ni = pretax - Math.max(pretax, 0) * P.cit;
     // eclRev (Milestone 3b, PLACEHOLDER coverage rate): revBal at this point is the
     // PERFORMING balance — the delinquent share already exited into dq[] above (see revDq)
     // and is covered by eclDQ instead, so this is not double-provisioning the same peso.
     const ecl = dq.reduce((a, b, k) => a + b * P.eclDQ[k], 0) + emiOut * P.eclEmi + floatA * P.eclFloat + revBal * P.eclRev;
     const prov = ncl + ecl - eclPrev; eclPrev = ecl;
-    const ptS = revTot - grt - cof - prov - fraud - opex;
+    const ptS = revTot - grt - cof - prov - fraud - opex - rwd;
     const niStat = ptS - Math.max(ptS, 0) * P.cit;
 
     const i = t - 1;
@@ -508,7 +546,7 @@ function simulate(P, shocks) {
     out.segAcctFull[i] = segAcct[0]; out.segAcctPart[i] = segAcct[1]; out.segAcctMin[i] = segAcct[2];
     out.segBalFull[i] = segBal[0]; out.segBalPart[i] = segBal[1]; out.segBalMin[i] = segBal[2];
     out.revolveRateEff[i] = revolveRateEff; out.payRateEff[i] = payRateEff; out.stmtResidual[i] = stmtResidual;
-    out.grt[i] = grt; out.cof[i] = cof; out.ncl[i] = ncl; out.fraud[i] = fraud;
+    out.grt[i] = grt; out.cof[i] = cof; out.ncl[i] = ncl; out.fraud[i] = fraud; out.rwd[i] = rwd;
     out.cac[i] = cac; out.bureauC[i] = bureauC; out.kycC[i] = kycC; out.svcC[i] = svcC; out.txnC[i] = txnC;
     out.collC[i] = collC; out.payC[i] = payC; out.fixC[i] = fixC; out.schemeC[i] = schemeC; out.opex[i] = opex;
     out.pretax[i] = pretax; out.ni[i] = ni; out.cum[i] = (i ? out.cum[i - 1] : 0) + ni;

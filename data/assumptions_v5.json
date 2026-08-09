@@ -112,5 +112,7 @@
       0.2,
       0.75
     ]
-  ]
+  ],
+  "rwdEarnRate": 0,
+  "rwdEligibleShare": 1
 }

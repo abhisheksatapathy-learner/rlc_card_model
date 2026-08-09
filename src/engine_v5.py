@@ -210,7 +210,7 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
             "co", "recov", "cureF", "cureE", "penPool", "penColl",
             "emiOrig", "emiInt", "emiPrin", "emiDef", "emiOut", "floatA", "assets",
             "revConv", "revIchg", "revInt", "revTot", "revBal", "revRepaid", "revCarried", "revDq",
-            "grt", "cof", "ncl", "fraud",
+            "grt", "cof", "ncl", "fraud", "rwd",
             "cac", "bureauC", "kycC", "svcC", "txnC", "collC", "payC", "fixC", "schemeC", "opex",
             "pretax", "ni", "cum", "ecl", "prov", "niStat", "cumStat", "cumOp",
             "profiles", "unitLoss", "grossAdd", "netActive", "blockedAcct", "goodAcct",
@@ -445,6 +445,16 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         revIchg = billed * ((1 - P["intlShare"]) * P["ichgDom"] + P["intlShare"] * P["ichgIntl"])
         revTot = revConv + revIchg + emiInt + penColl + revInt
 
+        # ---- Rewards (Milestone 3d) — earn-rate accrual against spend --------------------
+        # eligibleSpend reuses `billed` DIRECTLY — the exact same spend base revIchg above is
+        # computed on — never a recomputed parallel expression. If the two ever diverged the
+        # net-interchange economics would be silently meaningless; audit.js pins the two
+        # bases equal every month. No redemption liability/breakage/points inventory (see
+        # DEFAULTS comment in model.js): rwd is booked as both the accrual and the cash
+        # outflow in this SAME month.
+        eligibleSpend = billed * P["rwdEligibleShare"]
+        rwd = eligibleSpend * P["rwdEarnRate"]
+
         # ---- Float / funding (Milestone 3b) ---------------------------------------------
         # floatA previously funded the WHOLE statement (stmt * floatm) for a flat floatm
         # months, overlapping with revBal once 3a added it as its own persistent,
@@ -479,7 +489,10 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         schemeC = billed * P["schemeBps"] + actives * P["txnPer"] * P["schemeTxnFee"]
         opex = cac + bureauC + kycC + svcC + txnC + collC + payC + fixC + schemeC
         grt = revTot * P["grt"]
-        pretax = revTot - grt - cof - ncl - fraud - opex
+        # rwd (Milestone 3d) is a cost line, symmetric with fraud — same-month cash and
+        # statutory recognition (decision 2), so it is subtracted identically in both pretax
+        # and ptS below with no separate ecl/prov treatment.
+        pretax = revTot - grt - cof - ncl - fraud - opex - rwd
         ni = pretax - max(pretax, 0) * P["cit"]
         # eclRev (Milestone 3b, PLACEHOLDER coverage rate): revBal at this point is the
         # PERFORMING balance — the delinquent share already exited into dq[] above (see
@@ -490,7 +503,7 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
                revBal * P["eclRev"])
         prov = ncl + ecl - eclPrev
         eclPrev = ecl
-        ptS = revTot - grt - cof - prov - fraud - opex
+        ptS = revTot - grt - cof - prov - fraud - opex - rwd
         niStat = ptS - max(ptS, 0) * P["cit"]
 
         # ---- account state machine ----
@@ -551,7 +564,7 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
                     penPool=penPool, penColl=penColl, emiOrig=emiOrig, emiInt=emiInt, emiPrin=emiPrin,
                     emiDef=emiDef, emiOut=emiOut, floatA=floatA, assets=assets, revConv=revConv,
                     revIchg=revIchg, revInt=revInt, revTot=revTot, revBal=revBal, revRepaid=revRepaid,
-                    revCarried=revCarried, revDq=revDq, grt=grt, cof=cof, ncl=ncl, fraud=fraud, cac=cac,
+                    revCarried=revCarried, revDq=revDq, grt=grt, cof=cof, ncl=ncl, fraud=fraud, rwd=rwd, cac=cac,
                     bureauC=bureauC, kycC=kycC, svcC=svcC, txnC=txnC, collC=collC, payC=payC, fixC=fixC,
                     schemeC=schemeC,
                     opex=opex, pretax=pretax, ni=ni, ecl=ecl, prov=prov, niStat=niStat, profiles=prof,

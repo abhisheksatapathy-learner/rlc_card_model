@@ -136,6 +136,38 @@ All three segment parameters (the origination mix, the per-segment repayment rat
 migration matrix) are **PLACEHOLDER**, pending pilot data, the same status `revolveRate` and
 `payRate` carried before they were retired as inputs in this milestone.
 
+### Rewards (Milestone 3d)
+
+Rewards are modelled as an **earn-rate accrual against spend**: `eligibleSpend = billed *
+rwdEligibleShare`, `rwd = eligibleSpend * rwdEarnRate`. `billed` is the exact same spend base
+`revIchg` (interchange) is computed on — reused directly, never recomputed in a parallel
+expression, so the two legs cannot silently diverge.
+
+There is deliberately **no redemption liability, no breakage, and no points inventory**. This
+implicitly assumes 100% of accrued rewards are eventually redeemed at full accrued value —
+conservative by construction, since real programs breakage some points and never see 100%
+redemption. The direction of the resulting error (this design overstates rewards cost) is
+known and accepted rather than modelled away.
+
+**Cash timing:** the rewards cash outflow is recognised in the SAME month as the accrual, so
+the cash and statutory bases stay coincident for this line specifically — unlike credit cost,
+which diverges across bases via the ECL/`prov` mechanism (see "Dual-basis P&L" above). A future
+redemption-liability milestone, which would model points earned this month but redeemed in a
+later one, is the natural refinement of this simplification; it is not scheduled here.
+
+**Shipped default `rwdEarnRate = 0`, by explicit decision.** PH card earn rates are sourced
+(`docs/research/ph-card-rewards-benchmarks.md`, clustering around 1 point per PHP20-35), but
+per-point redemption value was not sourced for any card, so no defensible effective cost rate
+is derivable. Shipping a non-zero rate would launder an unsourced number into a launch
+decision with false precision. Zero is the honest placeholder until Section B of that research
+document is filled. **This means the shipped baseline P&L still omits rewards cost entirely
+and must not be read as complete** — every headline cumulative-NI figure quoted elsewhere in
+this document and in `docs/project-milestones.md` predates a real rewards charge.
+
+An illustrative (not calibrated) sweep of `rwdEarnRate` in `tests/audit.js` shows the leverage
+of this cost line, expressed as a share of cumulative interchange income — see the Milestone
+3d section of `docs/project-milestones.md` for the results and the same caveat repeated there.
+
 ### Timed shock
 
 A crisis that **arrives, bites, and passes** — distinct from the sustained scenario buttons,

@@ -8,8 +8,30 @@ let w=0;for(let i=0;i<T;i++){const s=r.revConv[i]+r.revIchg[i]+r.emiInt[i]+r.pen
 approx(w,0,1e-9,'revConv+revIchg+emiInt+penColl+revInt == revTot (worst rel '+w.toExponential(1)+')');
 
 console.log('\n=== MONEY TEST B: pretax identity ===');
-w=0;for(let i=0;i<T;i++){const p=r.revTot[i]-r.grt[i]-r.cof[i]-r.ncl[i]-r.fraud[i]-r.opex[i];w=Math.max(w,Math.abs(p-r.pretax[i])/(Math.abs(r.pretax[i])||1));}
-approx(w,0,1e-9,'revTot-grt-cof-ncl-fraud-opex == pretax');
+// rwd (Milestone 3d rewards accrual) is a cost line in this identity too. At DEFAULTS
+// rwdEarnRate=0 so r.rwd is identically 0 and this term is a no-op here — the identity is
+// still stated with it explicitly so the test does not silently go stale the moment
+// rwdEarnRate is swept away from 0 elsewhere.
+w=0;for(let i=0;i<T;i++){const p=r.revTot[i]-r.grt[i]-r.cof[i]-r.ncl[i]-r.fraud[i]-r.opex[i]-r.rwd[i];w=Math.max(w,Math.abs(p-r.pretax[i])/(Math.abs(r.pretax[i])||1));}
+approx(w,0,1e-9,'revTot-grt-cof-ncl-fraud-opex-rwd == pretax');
+
+console.log('\n=== MONEY TEST K: rewards cost identity (Milestone 3d) ===');
+// Run with a non-zero rwdEarnRate so this is not a 0==0 no-op. Verifies rwd is wired into
+// BOTH pretax and ptS (via niStat/cumStat) identically — decision 2's same-month cash/
+// statutory coincidence for this line.
+const rwdRun=simulate(Object.assign({},DEFAULTS,{rwdEarnRate:0.01}));
+let wRwdPretax=0,wRwdPtS=0;
+for(let i=0;i<T;i++){
+  const eligibleSpend=rwdRun.billed[i]*DEFAULTS.rwdEligibleShare;
+  const rwdExpected=eligibleSpend*0.01;
+  const pretaxExpected=rwdRun.revTot[i]-rwdRun.grt[i]-rwdRun.cof[i]-rwdRun.ncl[i]-rwdRun.fraud[i]-rwdRun.opex[i]-rwdExpected;
+  wRwdPretax=Math.max(wRwdPretax,Math.abs(pretaxExpected-rwdRun.pretax[i])/(Math.abs(rwdRun.pretax[i])||1));
+  const ptSExpected=rwdRun.revTot[i]-rwdRun.grt[i]-rwdRun.cof[i]-rwdRun.prov[i]-rwdRun.fraud[i]-rwdRun.opex[i]-rwdExpected;
+  const niStatExpected=ptSExpected-Math.max(ptSExpected,0)*DEFAULTS.cit;
+  wRwdPtS=Math.max(wRwdPtS,Math.abs(niStatExpected-rwdRun.niStat[i])/(Math.abs(rwdRun.niStat[i])||1));
+}
+approx(wRwdPretax,0,1e-9,'pretax == revTot-grt-cof-ncl-fraud-opex-rwd under rwdEarnRate=0.01 (non-tautological, rwd reconstructed from billed)');
+approx(wRwdPtS,0,1e-9,'niStat reconstructs correctly with rwd subtracted from ptS under rwdEarnRate=0.01 (same-month cash/statutory coincidence)');
 
 console.log('\n=== MONEY TEST C: opex components sum ===');
 w=0;for(let i=0;i<T;i++){const o=r.cac[i]+r.bureauC[i]+r.kycC[i]+r.svcC[i]+r.txnC[i]+r.collC[i]+r.payC[i]+r.fixC[i]+r.schemeC[i];w=Math.max(w,Math.abs(o-r.opex[i])/(r.opex[i]||1));}
