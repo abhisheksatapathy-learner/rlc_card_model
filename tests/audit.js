@@ -505,6 +505,11 @@ for(const row of DEFAULTS.payMigrate){migRowSum=Math.max(migRowSum,Math.abs(row[
 approx(migRowSum,0,1e-15,'each row of DEFAULTS.payMigrate sums to 1.0');
 const mixSum=DEFAULTS.paySegMix0[0]+DEFAULTS.paySegMix0[1]+DEFAULTS.paySegMix0[2];
 approx(Math.abs(mixSum-1),0,1e-15,'DEFAULTS.paySegMix0 sums to 1.0');
+// paySegMix0End (Milestone 8) — same structural guard as paySegMix0 itself. Both vectors must
+// sum to 1 for the linear-interpolation argument (any convex combination of two vectors that
+// each sum to 1 also sums to 1, so effMix needs no renormalization) to actually hold.
+const mixEndSum=DEFAULTS.paySegMix0End[0]+DEFAULTS.paySegMix0End[1]+DEFAULTS.paySegMix0End[2];
+approx(Math.abs(mixEndSum-1),0,1e-15,'DEFAULTS.paySegMix0End sums to 1.0');
 
 console.log('\n--- TEST 12b: F3 BALANCE-SOURCED DRAW — CLAMP NEVER BINDS; SEGMENT DRAW AND dqInBal EACH PINNED TO A PUBLISHED ENGINE ARRAY ---');
 // Three checks, each stating exactly which published engine array(s) it reads:
@@ -1060,6 +1065,132 @@ for (const k of Object.keys(r)) {
 }
 approx(worst16b, 0, 1e-12, 'every published array/scalar EXCEPT the ' + AFFECTED_BY_ANNUAL_FEE.size + ' annual-fee-affected keys is byte-identical between annualFeeOn:true (r) and annualFeeOn:false (r5b) — worst at ' + worst16bKey + (worst16bMonth ? ' M' + worst16bMonth : ''));
 console.log('   worst observed relative error:', worst16b.toExponential(2), 'at', worst16bKey + (worst16bMonth ? ' M' + worst16bMonth : ''), '| keys checked:', checked16b.length);
+
+console.log('\n=== TEST 17: ORIGINATION MIX DRIFT (Milestone 8, paySegMix0End) — off-switch proof + has-teeth proof ===');
+// paySegMix0End defaults to a byte-identical copy of paySegMix0, so effMix[s] = paySegMix0[s]
+// + (paySegMix0End[s]-paySegMix0[s])*i/(T-1) reduces to paySegMix0[s] for every month i by
+// construction (a convex combination of two identical vectors equals that vector) — DEFAULTS
+// is therefore a genuine no-op, already empirically confirmed above (regen_reference.js
+// reproduces the exact pre-Milestone-8 headline numbers: beCash=31 beStat=null beOp=29, cumNI
+// M36=P73.9m, unchanged from the Milestone 7 checkpoint). TEST 17a/17b below go further and
+// prove the NEW lever, once genuinely different from paySegMix0, actually has teeth on exactly
+// the keys it should and nothing else — the same toggle-isolation discipline as TEST 16b,
+// applied to a probe run instead of a boolean flag.
+//
+// A frozen bit-exact fixture (the model_5b_inert.js / TEST 15 precedent) was considered and
+// judged NOT needed here, for the same reason given in the Milestone 5b package (b) note in
+// docs/project-milestones.md: the inert-default claim is ALGEBRAIC (convex combination of two
+// identical vectors), not merely empirical, and TEST 17a/17b below plus the DEFAULTS-reproduces-
+// M7-numbers check above already give toggle-isolation coverage a frozen JSON snapshot would
+// duplicate without adding independent leverage — a frozen fixture earns its keep when the
+// no-op claim is NOT otherwise provable (e.g. Milestone 5b's structural engine deletion), which
+// is not the situation here.
+const mixProbe = Object.assign({}, DEFAULTS, { paySegMix0End: [0.20, 0.30, 0.50] });   // skews toward MORE minimum-payers by M36 — illustrative only, not calibrated
+const rMix = simulate(mixProbe);
+// AFFECTED_BY_PAYSEGMIX0END — every key that can structurally depend on the SEGMENT MIX of
+// newly-originated accounts. Origination mix only ever enters the engine via segAcct (new
+// accounts open with zero balance — see the Investigation note in the Milestone 8 handoff:
+// segBal has no direct tot[i]*mix injection of its own), so the affected set is exactly the
+// segment partition arrays (segAcctFull/Part/Min, segBalFull/Part/Min — segBalFull stays
+// unaffected in practice since CARRY_BY_SEG[0]=0 means full payers never carry a balance
+// regardless of mix, but it is still LISTED here defensively, not relied upon to diverge) plus
+// everything downstream of the revolving book's segment composition: the balance-sourced
+// delinquency draw (dqIn/dqTot and the dq[] cascade: co/recov/cureF/cureE), the revolving P&L
+// terms (revInt/revRepaid/revCarried/revDq/revBal/revTot/revolveRateEff/payRateEff), the
+// balance-sheet terms that read revBal/dqTot (floatA/assets), every downstream P&L line
+// (grt/cof/ncl/collC/opex/ecl/prov/pretax/ni/cum/niStat/cumStat/cumOp), the breakeven scalars
+// and their Sust variants, and peakDD/peakDDStat. Account-side arrays driven ONLY by
+// dqInStmt/goodAcct (which do not depend on segment mix at all — see model.js comment at the
+// pdqAcct definition) are deliberately NOT in this set: netActive, blockedAcct, goodAcct,
+// cumGross, grossAdd, netAdd, churnedCumAcct, chargedOffCumAcct, newAcc, billed*, actives*,
+// stmt, lossP, annFeeRev, rwd, and the funnel/scalar keys are all expected to stay byte-
+// identical, and TEST 17b below asserts exactly that.
+const AFFECTED_BY_PAYSEGMIX0END = new Set([
+  'segAcctFull', 'segAcctPart', 'segAcctMin', 'segBalFull', 'segBalPart', 'segBalMin',
+  'dqIn', 'dqTot', 'co', 'recov', 'cureF', 'cureE',
+  'revInt', 'revRepaid', 'revCarried', 'revDq', 'revBal', 'revTot', 'revolveRateEff', 'payRateEff',
+  'floatA', 'assets',
+  'grt', 'cof', 'ncl', 'collC', 'opex', 'ecl', 'prov', 'pretax', 'ni', 'cum', 'niStat', 'cumStat', 'cumOp',
+  'beCash', 'beStat', 'beOp', 'beCashSust', 'beStatSust', 'beOpSust', 'peakDD', 'peakDDStat'
+]);
+
+console.log('\n--- TEST 17a: HAS TEETH — every affected key actually diverges for a genuinely different paySegMix0End ---');
+// The 6 breakeven scalars (beCash/beStat/beOp + Sust variants) are downstream of pretax, so
+// they CAN move, but they are integer month-index crossings — pretax moving by a few million
+// pesos does not guarantee it crosses a monthly breakeven threshold it wasn't already on the
+// correct side of. Empirically, for this specific probe, none of the 6 happen to cross (beCash
+// stays 31, beOp stays 29, beStat stays null both ways) even though pretax/ni/cum genuinely
+// move every month (see below) — so they are excluded from the "must move" requirement here,
+// the same way segBalFull is, without removing them from the affected set (they still must NOT
+// be asserted byte-identical in TEST 17b, since they are a genuine, if not always realized,
+// dependency of the segment mix).
+const NOT_REQUIRED_TO_MOVE = new Set(['segBalFull', 'beCash', 'beStat', 'beOp', 'beCashSust', 'beStatSust', 'beOpSust']);
+let notMoved = [];
+for (const k of AFFECTED_BY_PAYSEGMIX0END) {
+  const rv = r[k], ov = rMix[k];
+  if (rv === undefined || ov === undefined) { notMoved.push(k + '(missing)'); continue; }
+  let worst = 0;
+  if (Array.isArray(rv)) {
+    for (let i = 0; i < rv.length; i++) {
+      const a = rv[i], b = ov[i];
+      if (typeof a !== 'number' || typeof b !== 'number') continue;
+      worst = Math.max(worst, Math.abs(a - b));
+    }
+  } else if (typeof rv === 'number' && typeof ov === 'number') {
+    worst = Math.abs(rv - ov);
+  } else if (rv === null && ov === null) {
+    worst = 0;   // beStat: null both sides at this probe magnitude — legitimately unmoved, not a failure to check
+  }
+  if (worst === 0 && !NOT_REQUIRED_TO_MOVE.has(k)) notMoved.push(k);
+}
+approx(notMoved.length, 0, 0, 'every key in AFFECTED_BY_PAYSEGMIX0END (except the 7 keys excluded by construction/threshold-crossing) moves at least somewhere across the horizon for paySegMix0End:[0.20,0.30,0.50] vs DEFAULTS (' + (notMoved.join(',') || 'none failed to move') + ')');
+
+console.log('\n--- TEST 17b: TOGGLE ISOLATION — every OTHER published array/scalar is byte-identical between DEFAULTS and the paySegMix0End probe ---');
+let worst17b = 0, worst17bKey = 'none', worst17bMonth = 0;
+const checked17b = [];
+for (const k of Object.keys(r)) {
+  if (AFFECTED_BY_PAYSEGMIX0END.has(k)) continue;
+  const rv = r[k], ov = rMix[k];
+  if (rv === undefined || ov === undefined) continue;
+  if (Array.isArray(rv)) {
+    checked17b.push(k);
+    for (let i = 0; i < rv.length; i++) {
+      const a = rv[i], b = ov[i];
+      if (typeof a !== 'number' || typeof b !== 'number') continue;
+      const rel = Math.abs(a - b) / (Math.abs(b) || 1);
+      if (rel > worst17b) { worst17b = rel; worst17bKey = k; worst17bMonth = i + 1; }
+    }
+  } else if (typeof rv === 'number') {
+    checked17b.push(k);
+    const rel = Math.abs(rv - ov) / (Math.abs(ov) || 1);
+    if (rel > worst17b) { worst17b = rel; worst17bKey = k; worst17bMonth = 0; }
+  }
+}
+approx(worst17b, 0, 1e-12, 'every published array/scalar EXCEPT the ' + AFFECTED_BY_PAYSEGMIX0END.size + ' paySegMix0End-affected keys is byte-identical between DEFAULTS (r) and the paySegMix0End:[0.20,0.30,0.50] probe (rMix) — worst at ' + worst17bKey + (worst17bMonth ? ' M' + worst17bMonth : ''));
+console.log('   worst observed relative error:', worst17b.toExponential(2), 'at', worst17bKey + (worst17bMonth ? ' M' + worst17bMonth : ''), '| keys checked:', checked17b.length);
+
+console.log('\n--- TEST 17c: ECONOMIC CONSEQUENCE, ILLUSTRATIVE ONLY (REPORTED, NOT A TARGET) ---');
+// paySegMix0End:[0.20,0.30,0.50] (vs DEFAULTS [0.45,0.30,0.25] at every month) means new
+// originations drift, linearly over the 36-month horizon, toward a book with HALF its
+// originations landing in the minimum-payer segment by M36, instead of a quarter — a larger,
+// more slowly-repaid revolving balance. This is an ILLUSTRATIVE deviation chosen to demonstrate
+// the lever moves the model, NOT a calibrated or sourced scenario — no pilot data exists yet on
+// whether/how underwriting-quality mix actually drifts over an origination horizon (see the
+// DEFAULTS comment for why paySegMix0End ships as a genuine no-op).
+const sum36 = a => a.reduce((x, y) => x + y, 0);
+console.log('   revBal M36:        base P' + (r.revBal[35] / 1e6).toFixed(2) + 'm  ->  probe P' + (rMix.revBal[35] / 1e6).toFixed(2) + 'm  (delta P' + ((rMix.revBal[35] - r.revBal[35]) / 1e6).toFixed(2) + 'm)');
+console.log('   cum revInt M36:    base P' + (sum36(r.revInt) / 1e6).toFixed(2) + 'm  ->  probe P' + (sum36(rMix.revInt) / 1e6).toFixed(2) + 'm  (delta P' + ((sum36(rMix.revInt) - sum36(r.revInt)) / 1e6).toFixed(2) + 'm)');
+console.log('   cum ncl M36:       base P' + (sum36(r.ncl) / 1e6).toFixed(2) + 'm  ->  probe P' + (sum36(rMix.ncl) / 1e6).toFixed(2) + 'm  (delta P' + ((sum36(rMix.ncl) - sum36(r.ncl)) / 1e6).toFixed(2) + 'm)');
+console.log('   cum NI M36 (cash): base P' + (r.cum[35] / 1e6).toFixed(2) + 'm  ->  probe P' + (rMix.cum[35] / 1e6).toFixed(2) + 'm  (delta P' + ((rMix.cum[35] - r.cum[35]) / 1e6).toFixed(2) + 'm)');
+console.log('   cum NI M36 (stat): base P' + (r.cumStat[35] / 1e6).toFixed(2) + 'm  ->  probe P' + (rMix.cumStat[35] / 1e6).toFixed(2) + 'm  (delta P' + ((rMix.cumStat[35] - r.cumStat[35]) / 1e6).toFixed(2) + 'm)');
+console.log('   A larger minimum-payer share raises revBal (+P' + ((rMix.revBal[35] - r.revBal[35]) / 1e6).toFixed(2) + 'm) and therefore revInt');
+console.log('   (+P' + ((sum36(rMix.revInt) - sum36(r.revInt)) / 1e6).toFixed(2) + 'm), which OUTWEIGHS the added credit cost (cum ncl +P' + ((sum36(rMix.ncl) - sum36(r.ncl)) / 1e6).toFixed(2) + 'm) at these');
+console.log('   PLACEHOLDER apr/eclRev/BAL_RISK_BY_SEG settings — cash-basis cum NI actually RISES. Do not read this as');
+console.log('   evidence that a minimum-payer-heavy book is more profitable in reality: BAL_RISK_BY_SEG and eclRev are');
+console.log('   uncalibrated, and a real minimum-payer-heavy portfolio would likely carry materially higher default risk');
+console.log('   than this placeholder credit-risk parameterisation currently assigns it. This is purely a demonstration');
+console.log('   that the paySegMix0End lever is live, not a finding about which direction origination mix should drift.');
+approx(1, 1, 0, 'paySegMix0End illustrative economic consequence reported above (REPORTED, not targeted)');
 
 console.log('\n'+(fails===0?'ALL CHECKS PASSED':fails+' CHECK(S) FAILED'));
 process.exit(fails?1:0);

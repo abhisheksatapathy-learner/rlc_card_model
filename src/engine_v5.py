@@ -226,6 +226,12 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         i = t - 1
         demandT = (ov.demand_path[i] if ov.demand_path is not None else 1.0) * P["demand"] * \
             (TS["demandMult"][i] if TS else 1.0)
+        # ---- Origination mix drift (Milestone 8) — effective mix for THIS month's new
+        # originations. Linear interpolation paySegMix0 -> paySegMix0End across the horizon
+        # (i=0..T-1); at DEFAULTS (paySegMix0End == paySegMix0) reduces to paySegMix0[s]
+        # identically every month by construction. Mirrors model.js exactly.
+        effMix = [P["paySegMix0"][s] + (P["paySegMix0End"][s] - P["paySegMix0"][s]) * i / (T - 1)
+                  for s in range(3)]
         billed = billedOm = actives = activesOm = lossP0 = openSurv = annFeeRev = 0.0
         for v in range(1, t + 1):
             age = t - v + 1
@@ -275,13 +281,14 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         segAcctIn = row_vec_times_matrix(segAcct, P["payMigrate"])
         segBalIn = row_vec_times_matrix(segBal, P["payMigrate"])
         # Segment weights — account shares of the opening, post-migration performing book.
-        # Falls back to paySegMix0 when the book is empty (month 1), which is what makes
-        # month 1 reduce exactly to 3b's constant revolveRate.
+        # Falls back to effMix (Milestone 8; == paySegMix0 at DEFAULTS) when the book is
+        # empty (month 1), which is what makes month 1 reduce exactly to 3b's constant
+        # revolveRate at DEFAULTS.
         segAcctTot = segAcctIn[0] + segAcctIn[1] + segAcctIn[2]
         if segAcctTot > 0:
             w = [segAcctIn[0] / segAcctTot, segAcctIn[1] / segAcctTot, segAcctIn[2] / segAcctTot]
         else:
-            w = [P["paySegMix0"][0], P["paySegMix0"][1], P["paySegMix0"][2]]
+            w = [effMix[0], effMix[1], effMix[2]]
 
         # dqDenom / dqInStmt depend only on billed/lossP — never on the revolving balance.
         # Guard: if billed falls to 0, lossRateT floors to 0 and the balance-sourced draw
@@ -563,10 +570,12 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         netActive = goodAcct * actShare
 
         # segAcct is a partition of goodAcct (Milestone 3c). Every flow the aggregate state
-        # machine applies is applied here too: new originations enter at paySegMix0, and
-        # churn / delinquency inflow / cures are allocated proportionally to the opening
-        # performing mix (segment-specific credit risk is Milestone 3d). Because paySegMix0
-        # sums to 1 and every other flow is proportional, sum(segAcct) == goodAcct holds
+        # machine applies is applied here too: new originations enter at effMix (Milestone
+        # 8; == paySegMix0 at DEFAULTS), and churn / delinquency inflow / cures are
+        # allocated proportionally to the opening performing mix (segment-specific credit
+        # risk is Milestone 3d). Because effMix sums to 1 for every month (a convex
+        # combination of two vectors that each sum to 1 also sums to 1 — no renormalization
+        # needed) and every other flow is proportional, sum(segAcct) == goodAcct holds
         # structurally — audit.js pins it rather than the engine renormalizing, so a genuine
         # divergence fails LOUDLY instead of being silently rescaled. The one way it can
         # diverge is goodAcct's max(0.0, ...) clamp binding; that is a real event worth
@@ -587,12 +596,12 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         # structurally true in both branches: the true branch adds cureEAcct to both
         # goodAcct and segAcct[2]; the false branch adds it to neither.
         for s in range(3):
-            segShare = segAcctIn[s] / segAcctTot if segAcctTot > 0 else P["paySegMix0"][s]
+            segShare = segAcctIn[s] / segAcctTot if segAcctTot > 0 else effMix[s]
             if P["cureToRevBal"]:
                 curesAllocated = curesAcct * segShare + (cureEAcct if s == 2 else 0.0)
             else:
                 curesAllocated = curesAcct * segShare
-            segAcct[s] = (segAcctIn[s] + tot[i] * P["paySegMix0"][s]
+            segAcct[s] = (segAcctIn[s] + tot[i] * effMix[s]
                           - churnOutAcct * segShare - inflowAcct * segShare
                           + curesAllocated)
 

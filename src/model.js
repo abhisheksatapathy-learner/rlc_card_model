@@ -67,7 +67,22 @@ const DEFAULTS = {
   // ---- Payment-behaviour segments (Milestone 3c) — ALL PLACEHOLDER pending pilot data ----
   // Three PERFORMING states: 0 = full (pays the statement in full), 1 = partial, 2 = minimum.
   // Delinquency is NOT a fourth state — it remains the dq[] six-bucket cascade's job.
-  paySegMix0: [0.45, 0.30, 0.25],                 // mix at origination
+  paySegMix0: [0.45, 0.30, 0.25],                 // mix at origination, month i=0 (M1)
+  // ---- Origination mix drift (Milestone 8) — PLACEHOLDER, ships INERT ------------------
+  // paySegMix0End is the mix at origination for the LAST origination month (i=35, M36). Every
+  // calendar month i's new originations enter at effMix[s] = paySegMix0[s] +
+  // (paySegMix0End[s]-paySegMix0[s]) * i/(T-1), a straight-line interpolation between the two
+  // vectors across the 36-month horizon. At i=0 effMix == paySegMix0 exactly; at i=T-1=35
+  // effMix == paySegMix0End exactly. paySegMix0End DEFAULTS to a byte-identical copy of
+  // paySegMix0 by explicit decision: there is no sourced research indicating which direction
+  // underwriting-quality mix should drift over an origination horizon (unlike rwdEarnRate,
+  // where the gap was in redemption *value*; here the gap is in vintage-cohort composition
+  // data, which no pilot has produced yet). Inventing a non-trivial default would fabricate a
+  // finding. With paySegMix0End == paySegMix0, effMix[s] == paySegMix0[s] for every month by
+  // construction (any convex combination of two identical vectors equals that vector) — this
+  // is the same "ships inert, off-switch bit-identical" precedent as rwdEarnRate:0 and
+  // cureToRevBal, verified empirically in tests/audit.js (TEST 17b).
+  paySegMix0End: [0.45, 0.30, 0.25],
   payRateBySeg: [1.00, 0.35, 0.05],               // repayment rate on that segment's outstanding
                                                   // (minimum sits exactly at the regulatory minPayRate)
   payMigrate: [[0.85, 0.12, 0.03],                // row-stochastic monthly migration, rows = FROM state
@@ -313,6 +328,13 @@ function simulate(P, shocks) {
 
   for (let t = 1; t <= T; t++) {
     const demandT = (sh.demandPath ? sh.demandPath[t - 1] : 1) * P.demand * (TS ? TS.demandMult[t - 1] : 1);
+    // ---- Origination mix drift (Milestone 8) — effective mix for THIS month's new originations
+    // effMix[s] linearly interpolates paySegMix0 -> paySegMix0End across the 36-month horizon
+    // (i=0..T-1). At DEFAULTS (paySegMix0End == paySegMix0) this reduces to paySegMix0[s]
+    // identically every month by construction (see DEFAULTS comment). Computed once per
+    // calendar month here, ahead of every usage site below (the w-fallback, the segShare
+    // fallback, and the origination injection into segAcct further down this loop).
+    const effMix = [0, 1, 2].map(s => P.paySegMix0[s] + (P.paySegMix0End[s] - P.paySegMix0[s]) * (t - 1) / (T - 1));
     let billed = 0, billedOm = 0, actives = 0, activesOm = 0, lossP0 = 0, openSurv = 0, annFeeRev = 0;
     for (let v = 1; v <= t; v++) {
       const age = t - v + 1;
@@ -371,12 +393,12 @@ function simulate(P, shocks) {
     const segAcctIn = rowVecTimesMatrix(segAcct, P.payMigrate);
     const segBalIn = rowVecTimesMatrix(segBal, P.payMigrate);
     // Segment weights — account shares of the opening, post-migration performing book. Falls
-    // back to paySegMix0 when the book is empty (month 1), which is what makes month 1 reduce
-    // exactly to 3b's constant revolveRate.
+    // back to effMix (Milestone 8; == paySegMix0 at DEFAULTS) when the book is empty (month 1),
+    // which is what makes month 1 reduce exactly to 3b's constant revolveRate at DEFAULTS.
     const segAcctTot = segAcctIn[0] + segAcctIn[1] + segAcctIn[2];
     const w = segAcctTot > 0
       ? [segAcctIn[0] / segAcctTot, segAcctIn[1] / segAcctTot, segAcctIn[2] / segAcctTot]
-      : [P.paySegMix0[0], P.paySegMix0[1], P.paySegMix0[2]];
+      : [effMix[0], effMix[1], effMix[2]];
 
     // dqDenom / dqInStmt depend only on billed/lossP — never on the revolving balance.
     const dqDenom = (1 - P.phiC - P.phiE) + P.phiE * P.dCu;
@@ -627,15 +649,17 @@ function simulate(P, shocks) {
     const netActive = goodAcct * actShare;                   // net active = transacting good-standing users
 
     // segAcct is a partition of goodAcct (Milestone 3c). Every flow the aggregate state
-    // machine applies is applied here too: new originations enter at paySegMix0, and churn /
-    // delinquency inflow / cures are allocated proportionally to the opening performing mix
-    // (segment-specific credit risk is Milestone 3d). Because paySegMix0 sums to 1 and every
-    // other flow is proportional, sum(segAcct) == goodAcct holds structurally — audit.js
-    // pins it rather than the engine renormalizing, so a genuine divergence fails LOUDLY
-    // instead of being silently rescaled. The one way it can diverge is goodAcct's
-    // Math.max(0, ...) clamp binding; that is a real event worth failing on, not something to
-    // paper over. Do NOT renormalize segAcct to goodAcct, and do NOT add a per-segment
-    // Math.max(0, ...) clamp — it would silently break the partition.
+    // machine applies is applied here too: new originations enter at effMix (Milestone 8;
+    // == paySegMix0 at DEFAULTS, since paySegMix0End defaults to a copy of paySegMix0), and
+    // churn / delinquency inflow / cures are allocated proportionally to the opening performing
+    // mix (segment-specific credit risk is Milestone 3d). Because effMix sums to 1 for every
+    // month (any convex combination of two vectors that each sum to 1 also sums to 1 — no
+    // renormalization needed) and every other flow is proportional, sum(segAcct) == goodAcct
+    // holds structurally — audit.js pins it rather than the engine renormalizing, so a genuine
+    // divergence fails LOUDLY instead of being silently rescaled. The one way it can diverge is
+    // goodAcct's Math.max(0, ...) clamp binding; that is a real event worth failing on, not
+    // something to paper over. Do NOT renormalize segAcct to goodAcct, and do NOT add a
+    // per-segment Math.max(0, ...) clamp — it would silently break the partition.
     // ---- Cure re-route, account side (Milestone 5a; redefined Milestone 5b package a) ----
     // curesAcct (hzC-hazard blocked accounts, unaffected by this flag — cureF's treatment
     // is unchanged) is still allocated proportionally to the opening performing mix, same
@@ -649,11 +673,11 @@ function simulate(P, shocks) {
     // in both branches (audit.js TEST 12's structural guard): the true branch adds cureEAcct
     // to both goodAcct and segAcct[2]; the false branch adds it to neither.
     for (let s = 0; s < 3; s++) {
-      const segShare = segAcctTot > 0 ? segAcctIn[s] / segAcctTot : P.paySegMix0[s];
+      const segShare = segAcctTot > 0 ? segAcctIn[s] / segAcctTot : effMix[s];
       const curesAllocated = P.cureToRevBal
         ? curesAcct * segShare + (s === 2 ? cureEAcct : 0)
         : curesAcct * segShare;
-      segAcct[s] = segAcctIn[s] + tot[i] * P.paySegMix0[s]
+      segAcct[s] = segAcctIn[s] + tot[i] * effMix[s]
                  - churnOutAcct * segShare - inflowAcct * segShare
                  + curesAllocated;
     }

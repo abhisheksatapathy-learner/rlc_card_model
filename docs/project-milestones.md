@@ -737,3 +737,122 @@ dist\RLC_Cockpit.html`, 156,677 bytes, offline-hardened, 0 external URLs, all 4 
 parse), and `python tests/check_consistency.py` (ALL CONSISTENCY CHECKS PASSED — CHECK 4 shows
 70/70 JS/Python array parity, worst relative delta 0.00e+00, `beCash`/`beStat`/`beOp` exact
 match both engines).
+
+## Milestone 8 state (origination payment-mix drift — `paySegMix0End`, ships inert)
+
+**A new `paySegMix0End` DEFAULTS field lets the origination payment-behaviour mix
+(`paySegMix0`) vary by origination month instead of being one pooled constant applied
+identically to every calendar month's new originations for the full 36-month horizon.** Each
+month `i` (0-indexed, i=0..35), new originations now enter the segment partition at an
+effective mix `effMix[s] = paySegMix0[s] + (paySegMix0End[s]-paySegMix0[s]) * i/(T-1)` — a
+straight-line interpolation from `paySegMix0` (month 1) to `paySegMix0End` (month 36) — rather
+than the bare `paySegMix0[s]` constant. This is the same shape of change as the Milestone 3c
+segmentation itself: a structural refinement to WHERE new accounts land in the three-state
+performing-payment machine (full/partial/minimum), not a change to how existing accounts
+behave once there (`payRateBySeg`/`payMigrate` — see Scope below).
+
+- **`paySegMix0End` DEFAULTS to a byte-identical copy of `paySegMix0`**
+  (`[0.45, 0.30, 0.25]`), the same "ships inert, off-switch bit-identical" precedent every prior
+  milestone in this fork has followed (`rwdEarnRate:0`, `cureToRevBal`, `annualFeeOn`'s
+  underlying mechanic). There is no sourced research indicating which direction
+  underwriting-quality mix should drift over an origination horizon — unlike Milestone 7's
+  `annualFee`, where a real (if single-tier) issuer figure existed to anchor a PLACEHOLDER
+  default, no analogous data point exists here. Inventing a non-trivial default would fabricate
+  a finding, not disclose one. With `paySegMix0End == paySegMix0`, `effMix[s] == paySegMix0[s]`
+  for every month by construction — algebraically, since any convex combination of two
+  identical vectors equals that vector, not merely an empirical coincidence — and this is
+  additionally verified empirically: `node build/regen_reference.js` at DEFAULTS reproduces the
+  exact pre-Milestone-8 Milestone 7 checkpoint numbers (`beCash=31 beStat=null beOp=29`, cum NI
+  M36 = ₱73.9m), byte-for-byte.
+- **Both `paySegMix0` and `paySegMix0End` sum to 1**, an existing (`paySegMix0`) and newly
+  added (`paySegMix0End`) DEFAULTS-sanity guard in `tests/audit.js` (tol 1e-15). Because both
+  vectors sum to 1, `effMix` — any convex combination of the two — sums to 1 automatically for
+  every month, so no renormalization or clamping was added; `sum(segAcct) == goodAcct` continues
+  to hold structurally, exactly as the Milestone 3c comment already documents for the
+  single-vector case.
+- **Usage sites — all 3 read sites of `paySegMix0` in the engine, not just the one named in the
+  brief.** `paySegMix0` is read in exactly 3 places in `src/model.js` (mirrored in
+  `src/engine_v5.py`): (1) the origination injection itself,
+  `segAcct[s] = segAcctIn[s] + tot[i]*paySegMix0[s] - ...`; (2) the `w` fallback used when the
+  opening performing book is empty (`segAcctTot==0`, i.e. month 1 before any book exists); (3)
+  the `segShare` fallback used for the same empty-book edge case inside the per-segment cure
+  allocation loop. All 3 were converted to read `effMix[s]` instead of the bare
+  `P.paySegMix0[s]` — sites (2) and (3) are conceptually "what mix does this month's
+  newly-arriving segment weight reflect" and are only ever reached in the same edge case as
+  site (1) (an empty opening book, which in practice means month 1 only), so leaving them on
+  the un-drifted constant while (1) drifted would have been an inconsistency, not a scope
+  narrowing. Flagged for reviewer attention as a judgment call, not a silent decision.
+- **`segBal` does NOT need an equivalent injection.** New accounts open with zero balance —
+  they haven't billed a first statement yet — so origination mix only ever enters the model via
+  `segAcct` (the account partition). `segBal` grows purely through the existing `segCarr`
+  mechanism, itself weighted by `w` (derived from `segAcctIn`, i.e. already one month downstream
+  of whatever mix a vintage originated at). Verified by grepping every `segBal[s]` assignment
+  site in `src/model.js`: only `segPre[s]-segDq[s]` (repayment/delinquency roll-forward) and
+  `segBal[2] += cureE` (the Milestone 5a cure re-route) touch it — no `tot[i]`-sourced term
+  exists there to convert.
+- **Scope: `payRateBySeg`/`payMigrate` deliberately untouched.** These govern how EXISTING
+  segment members behave and migrate once inside the pooled machine — more naturally pooled
+  behavioural constants than a per-vintage origination property — and were explicitly out of
+  scope for this round. Flagged here as a possible future extension, not decided or attempted:
+  if a future pilot suggests behaviour itself (not just entry mix) drifts by vintage, that would
+  need its own per-vintage (not pooled) segment-tracking redesign, a materially larger change
+  than this milestone's.
+- **Off-switch and has-teeth proof — `tests/audit.js` TEST 17a/17b/17c.** A frozen bit-exact
+  fixture (the `model_5b_inert.js`/TEST 15 precedent) was considered and judged NOT needed: the
+  inert-default claim here is algebraic (identical convex-combination inputs), not merely
+  empirical, unlike Milestone 5b's structural engine deletion where no such algebraic guarantee
+  existed. TEST 17a/17b instead run a probe (`paySegMix0End:[0.20,0.30,0.50]`, skewing toward
+  more minimum-payers by M36) against DEFAULTS:
+  - **17a (has teeth)** asserts every key in a 43-key `AFFECTED_BY_PAYSEGMIX0END` set — the
+    segment partition arrays, the balance-sourced delinquency cascade (`dqIn`/`dqTot`/`co`/
+    `recov`/`cureF`/`cureE`), the revolving P&L terms, `floatA`/`assets`, every downstream P&L
+    line, and the breakeven scalars — diverges somewhere across the horizon for the probe.
+    PASSED, with 2 documented carve-outs from the "must move" requirement (kept IN the affected
+    set, just not required to move for this specific probe): `segBalFull` (structurally 0
+    always, since `CARRY_BY_SEG[0]=0` means full payers never carry a balance regardless of
+    mix) and the 6 breakeven scalars (genuinely downstream of `pretax` but integer
+    month-crossings that this probe's pretax shift did not happen to flip — `beCash` stayed 31,
+    `beOp` stayed 29, `beStat` stayed `null` both sides).
+  - **17b (toggle isolation)** asserts every OTHER published array/scalar (42 keys checked) is
+    byte-identical between DEFAULTS and the probe — PASSED, worst relative error 0.00e+0. This
+    independently confirms the account-side machinery (`goodAcct`/`blockedAcct`/
+    `churnedCumAcct`/`chargedOffCumAcct`/`netActive`/`cumGross`/`newAcc`/`billed*`/`actives*`/
+    `stmt`/`lossP`/`annFeeRev`/`rwd`/etc.) never depends on segment mix — matching the `segBal`
+    investigation finding above: `dqInStmt` (the account-side delinquency driver) is
+    statement-sourced only, never balance- or segment-sourced.
+- **Informational economic consequence (TEST 17c, REPORTED not targeted) — same
+  `[0.20,0.30,0.50]` probe.** `revBal` M36: ₱1,336.16m → ₱1,386.63m (+₱50.47m). Cumulative
+  `revInt` M36: ₱568.00m → ₱592.90m (+₱24.90m). Cumulative `ncl` M36: ₱156.81m → ₱160.68m
+  (+₱3.87m). Cash-basis cumulative NI M36: ₱73.87m → ₱81.41m (+₱7.55m). Statutory-basis
+  cumulative NI M36: -₱124.93m → -₱121.74m (+₱3.20m). The counter-intuitive direction — a MORE
+  minimum-payer-heavy origination mix RAISING cash-basis NI — is a genuine consequence of the
+  current PLACEHOLDER `apr`/`eclRev`/`BAL_RISK_BY_SEG` parameterisation: the added interest
+  income from a larger carried balance outweighs the added credit cost at these settings. This
+  is explicitly NOT read as evidence that a minimum-payer-heavy book is more profitable in
+  reality — `eclRev` and `BAL_RISK_BY_SEG` are uncalibrated, and a real minimum-payer-heavy
+  portfolio would very plausibly carry materially higher default risk than this placeholder
+  credit-risk parameterisation currently assigns it. This is purely a demonstration that the
+  `paySegMix0End` lever moves the model, not a finding about which direction origination mix
+  should actually drift, and not a re-run of the Milestone 5a/14f caution about `eclRev`
+  calibration — restated here because the same placeholder is load-bearing in this probe too.
+- **The central finding is unchanged and must not be read as resolved by this milestone.**
+  Losses are comparatively resistant, demand is fragile, and willingness-to-pay requires a
+  pilot. `paySegMix0End` is a structurally correct new capability responding to an explicitly
+  uncalibrated PLACEHOLDER (itself inert at DEFAULTS), not a demand- or credit-quality finding —
+  it says nothing about whether or how Philippine cardholder payment behaviour actually drifts
+  by vintage, which remains a pilot question this model cannot answer on its own.
+- **Open / flagged for later:** the cockpit UI wiring for `paySegMix0End` is deferred to a
+  follow-up round — `src/cockpit_template.html` was not touched by this milestone (a concurrent
+  language-audit pass was in flight on that file). The `payRateBySeg`/`payMigrate` scope
+  question above is named but not decided.
+
+Validated end-to-end at HEAD on this checkpoint: `node build/regen_reference.js` (70 arrays,
+`beCash=31 beStat=null beOp=29`, cum NI M36 = ₱73.9m — unchanged from the Milestone 7
+checkpoint), `node tests/audit.js` (ALL CHECKS PASSED, including new TEST 17a/17b/17c and the
+extended `paySegMix0End` sum-to-1 guard), `node tests/audit2.js` (ALL MONEY CHECKS PASSED),
+`node tests/reduction.js` (ALL REDUCTION CHECKS PASSED — 0 checks run, retired since Milestone
+5b package a, unaffected), `python build/assemble_cockpit.py` (`assembled
+dist\RLC_Cockpit.html`, 169,938 bytes, offline-hardened, 0 external URLs, all 4 script blocks
+parse), and `python tests/check_consistency.py` (ALL CONSISTENCY CHECKS PASSED — CHECK 1 shows
+89 DEFAULTS params now mirrored, CHECK 4 shows 70/70 JS/Python array parity, worst relative
+delta 0.00e+00, `beCash`/`beStat`/`beOp` exact match both engines).
