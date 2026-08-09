@@ -544,9 +544,10 @@ function simulate(P, shocks) {
     // question — deferred to Milestone 3d, not decided here.
     //
     // segDqRaw is written per segment, and dqInBal is written AGAIN as its own top-level
-    // expression — deliberately not sum(segDqRaw) — so audit.js TEST 12 can cross-check the
-    // two against each other with real force: mutating either independently-written
-    // expression must fail the test. Do not "simplify" this into a single sum.
+    // expression — deliberately not sum(segDqRaw) — because audit.js TEST 12b pins the two
+    // SEPARATELY, not against each other: sum(segDq) is checked against the published
+    // revDq, and dqInBal is checked against the published dqIn via the complement
+    // dqIn - revDq == lossP/dqDenom. Do not "simplify" this into a single sum.
     const segDqRaw = [0, 0, 0];
     for (let s = 0; s < 3; s++) segDqRaw[s] = segBalIn[s] * lossRateT / dqDenom * BAL_RISK_BY_SEG[s];
     let dqInBal = (segBalIn[1] + segBalIn[2]) * lossRateT / dqDenom;
