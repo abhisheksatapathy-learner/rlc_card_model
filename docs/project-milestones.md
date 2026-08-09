@@ -491,6 +491,97 @@ together — see Milestone 7 below for the exact command sequence and outputs): 
 passing), `reduction.js` (retirement stub exits 0), and `check_consistency.py` CHECK 4
 (70/70 JS/Python array key parity, down from 75, worst relative delta `0.00e+00`).
 
+## Milestone 6 state (cockpit rework — card-product narrative + Research tab)
+
+**Cockpit-only milestone: `src/cockpit_template.html` rebranded from the old QRPh/8%-fee
+revolving-credit-line story to the current physical-card product story (interchange + capped
+revolving APR + rewards), plus a new Research tab presenting sourced Philippine credit-card
+market findings.** No engine (`src/model.js`), data, or test file was touched — this is pure
+narrative/UI reconciliation with the Milestone 2/3a-3d/5a engine work that had already moved
+ahead of the cockpit's wording.
+
+- **Rebrand, top to bottom.** Header, page `<h1>`, the "What this is for" goal card, the "one
+  thing to remember" callout, the `startSensitive` sensitivity-driver list, the Monte Carlo
+  narrative, the "Unit economics" tab description, and the `txnCost` help text were all
+  rewritten off the 8%-processing-fee framing and onto interchange + capped revolving APR.
+  "The bank" anonymized-issuer convention (no invented brand name) was preserved throughout.
+  The demand-fragility framing changed from "will people pay 8%?" to "will customers spend
+  enough and revolve balances at the assumed rate?" — a reframing of the MECHANISM, not the
+  finding.
+- **Dead `cpi` scenario key removed**, not repurposed. It was carried in all five `SCENARIOS`
+  objects and the `buildScen` sync-pair list but read by nothing — no `DEFAULTS` field is an
+  obvious semantic match for whatever it originally stood for (guesses considered: cost-per-
+  install, a CPI/inflation index; neither fits a card-cockpit scenario object). Repurposing it
+  to some other field would have silently changed scenario dollar amounts (Adverse,
+  Demand-stress, etc.) with no product-owner sign-off behind the new mapping, so it was deleted
+  outright — a pure no-op cleanup, zero behavioural change, since the key was already unread.
+- **New Pricing-section sliders added to the Inputs tab**, wired to `DEFAULTS` fields the engine
+  already reads: `ichgIntl`, `intlShare`, `schemeBps`, `schemeTxnFee`, `apr` (max hard-clamped
+  to `0.03`, matching `aprCap` — the BSP Circular 1165, 19-Jan-2023 ceiling of 3%/month =
+  36%/year, cited in the slider's own help text so the UI cannot present a rate the engine
+  would reject), `rwdEarnRate` (help text states explicitly that it ships at 0 pending the
+  Research tab's redemption-value gap — not a calibrated estimate), and `rwdEligibleShare`.
+  Bounds/steps were bracketed around each `DEFAULTS` value using the same relative-width
+  convention already used by neighboring Pricing rows (e.g. `ichgDom`'s existing `[0, 0.03]`
+  around `0.0175` was the template for `ichgIntl`'s `[0, 0.025]` around `0.0120`). These
+  min/max/step choices are the cockpit author's own judgment calls, not independently sourced
+  or reviewed — flagged as an open item below.
+- **Deliberate decision NOT to add `revolveRate`/`payRate` sliders**, even though they were
+  named in the original task list. `src/model.js` `DEFAULTS` comments (around lines 59-65)
+  mark both fields RETIRED AS INPUTS since Milestone 3c (see above) — the engine no longer
+  reads either one at all, having replaced them with derived, behaviour-driven outputs
+  (`revolveRateEff`/`payRateEff`) computed from the segment model. Wiring either dead field to
+  a live slider would have moved a control that visibly changes on screen but silently does
+  nothing to the model — exactly the `cpi` dead-input bug this same milestone deleted, just
+  reintroduced through a different door. This is a deliberate scope narrowing from the literal
+  brief, documented here rather than silently dropped.
+- **New Research tab**, sourced strictly from `docs/research/ph-card-rewards-benchmarks.md`,
+  positioned in `TABS` between Cross-sell and Monte Carlo. Every figure in the tab is copied
+  verbatim from that document — earn-rate fractions for BPI/Security Bank/RCBC/HSBC PH, three
+  cashback products (caps explicitly flagged unknown), BPI's 60-month rolling points-expiry and
+  60-day post-closure forfeiture terms, RCBC's qualitative non-expiring claim — with an explicit
+  list of issuers the research pass could NOT source (BDO, Metrobank, UnionBank, PNB, EastWest,
+  Citi PH) and why. No redemption ratio, no effective-cost percentage, and no invented BSP
+  interchange rate appears anywhere in the tab, matching the source document's own "GAPS AND
+  UNKNOWNS" section — the tab states the redemption-value gap honestly (the same gap that keeps
+  `rwdEarnRate` at 0 per Milestone 3d) rather than papering over it with a plausible-looking
+  number. A `research()` render function is wired into `recompute()` so the tab's optional live
+  readout of `rwdEarnRate`/`rwdEligibleShare` updates as those new sliders move.
+- **Two issues caught by independent review and test-runner validation, both fixed before
+  close-out — recorded here as part of the honest history, not hidden by a clean final diff.**
+  (1) The implementing pod's own handoff initially claimed a `startTabs` "what each tab does"
+  entry for Research existed, when in fact only a description elsewhere had been written and
+  the `tabs` array inside `startPage()` still had 7 entries, not 8 — a false handoff claim
+  caught by the reviewer/test-runner pass, not self-caught. Fixed by adding the missing entry
+  in the correct nav order (Cross-sell -> Research -> Monte Carlo). (2) A pre-existing
+  cross-tab contradiction, newly put in-subject by this milestone's own correct figure: the
+  Cross-sell tab's `premLTV` help text and the `xsell()` LTV-basis table/footnote still stated
+  the BSP revolving-interest cap as "24%/yr (BSP cap 2%/mo)" in three places, contradicting the
+  new Research tab's correct "36%/yr, 3%/mo, BSP Circular 1165" and the engine's own
+  `aprCap: 0.03`. Fixed by correcting all three occurrences to "36%/yr (BSP cap 3%/mo)"; no
+  other figure in that section (dollar amounts, annuity math, other prose) was touched, per the
+  original task's instruction to leave the rest of that section as-is.
+- **The central finding is unchanged and preserved throughout the rewrite:** losses are
+  comparatively resistant, demand is fragile, and willingness-to-pay requires a pilot. This
+  milestone changed how that finding is NARRATED (fee-tolerance language replaced by
+  spend-and-revolve-behaviour language matching the actual engine mechanics) but not the
+  finding's substance, and touched no engine logic that could have changed the underlying
+  numbers.
+- **Open / flagged for later:** the new Pricing-section slider bounds (task above) are
+  illustrative judgment calls, not sourced or independently reviewed, and `rwdEarnRate`'s 0-3%
+  ceiling in particular has no market basis — the whole point of shipping it at 0 is that no
+  effective-cost figure has ever been sourced. The Research tab's live-readout wiring into
+  `recompute()` was validated by code review and the build script's JS-parse check only, not by
+  an actual browser click-test (no browser tool was available to either the implementing pod or
+  this integration pass), so in-browser layout/wrapping behaviour at typical window widths is
+  unverified.
+
+Validated end-to-end at HEAD on this checkpoint (integration re-run, after both review-flagged
+fixes were applied): `python build/assemble_cockpit.py` — `assembled dist\RLC_Cockpit.html
+(152,609 bytes)`, offline-hardened, 0 external URLs, all 4 script blocks parse, no FATAL.
+`git status` confirms the change is scoped to `src/cockpit_template.html` and the regenerated
+`dist/RLC_Cockpit.html`; no engine, data, or test file was touched by this milestone.
+
 ## Milestone 7 state (annual-fee revenue — the first in-horizon breakeven)
 
 **A new annual-fee revenue line (`annFeeRev`) has been added to both engines, billed to

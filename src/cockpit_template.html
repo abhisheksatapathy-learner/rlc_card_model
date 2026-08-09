@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>the bank RLC — Simulation Cockpit</title>
+<title>the bank Credit Card — Simulation Cockpit</title>
 <!-- self-contained: no external fonts/network -->
 <style>
 :root{--paper:#FAFAF7;--ink:#16261F;--mut:#6B7A74;--hair:#E3E5E0;--ok:#0E7A5F;--bad:#C43D2F;--warn:#C98A12;--card:#FFFFFF;}
@@ -80,7 +80,7 @@ window.addEventListener("error",function(e){window.__cockpitError((e&&e.message)
 window.addEventListener("unhandledrejection",function(e){window.__cockpitError("promise: "+((e&&e.reason&&e.reason.message)||(e&&e.reason)||"unknown"));});
 </script>
 <header>
-  <h1>Revolving Credit Line <span>— simulation cockpit · 36-month horizon · all figures ₱</span></h1>
+  <h1>Physical Credit Card <span>— simulation cockpit · 36-month horizon · all figures ₱</span></h1>
   <div class="scen" id="scen"></div>
 </header>
 <div id="calNotice" style="margin:0 28px 12px;padding:12px 16px;border:1px solid var(--warn);border-left:3px solid var(--warn);border-radius:8px;background:var(--card);font-size:12.5px;line-height:1.55;color:var(--ink)">
@@ -117,7 +117,7 @@ window.addEventListener("unhandledrejection",function(e){window.__cockpitError("
     <div class="sub">A five-minute orientation. This is a live model: every number recalculates the moment you move a slider, so the fastest way to understand the product is to change something and watch what moves.</div>
     <div class="card" style="border-left:3px solid var(--ok)">
       <h3>What this is for</h3>
-      <div style="font-size:13.5px;line-height:1.65">This cockpit answers one question: <b>should the bank launch a QRPh-only revolving credit line, and on what terms?</b> It simulates the product month by month over three years — who signs up, how much they spend, who pays and who defaults, what it costs to run, and when it turns a profit. Crucially, it also values the product's real strategic prize: the pipeline of proven, pre-qualified customers it manufactures for the bank's premium card and lending business. Use it live in the discussion — change an assumption anyone questions and see the answer update instantly, rather than debating in the abstract.</div>
+      <div style="font-size:13.5px;line-height:1.65">This cockpit answers one question: <b>should the bank launch a physical Visa/Mastercard credit card, and on what terms?</b> It simulates the product month by month over three years — who signs up, how much they spend, who revolves a balance and who defaults, what it costs to run, and when it turns a profit. The two revenue engines are scheme <b>interchange</b> earned on every transaction and <b>interest on revolved balances</b> at the BSP-capped rate (36%/year); card <b>rewards</b> are a real cost line in the model but currently unpriced (ships at zero) pending redemption-value research — see the new <b>Research</b> tab. Crucially, it also values the product's real strategic prize: the pipeline of proven, pre-qualified customers it manufactures for the bank's premium card and lending business. Use it live in the discussion — change an assumption anyone questions and see the answer update instantly, rather than debating in the abstract.</div>
     </div>
     <div class="grid" style="margin-top:16px">
       <div class="card">
@@ -129,7 +129,7 @@ window.addEventListener("unhandledrejection",function(e){window.__cockpitError("
       </div>
       <div class="card">
         <h3>The one thing to remember</h3>
-        <div style="font-size:13px;line-height:1.7">This product is <b class="ok" style="font-weight:600">remarkably resistant to credit losses</b> — even tripling defaults keeps it viable, because the 8% fee absorbs a lot. But it is <b class="bad" style="font-weight:600">fragile to demand</b>: if customers won't transact at an 8% fee and usage comes in at half of plan, it never breaks even. So the real go/no-go question is not "what will losses be?" but <b>"will people pay 8%?"</b> — which only a pilot can answer. Try the <b>Demand stress</b> button to see this directly.</div>
+        <div style="font-size:13px;line-height:1.7">This product is <b class="ok" style="font-weight:600">remarkably resistant to credit losses</b> — even tripling defaults keeps it viable, because interchange plus interest on revolved balances absorbs a lot. But it is <b class="bad" style="font-weight:600">fragile to demand</b>: if customers don't spend on the card, or don't carry (revolve) a balance at the assumed rate, and usage comes in at half of plan, it never breaks even. So the real go/no-go question is not "what will losses be?" but <b>"will customers spend enough on this card, and revolve balances, at the rates we've assumed?"</b> — which only a pilot can answer. Try the <b>Demand stress</b> button to see this directly.</div>
       </div>
     </div>
     <div class="card" style="margin-top:16px">
@@ -231,6 +231,62 @@ window.addEventListener("unhandledrejection",function(e){window.__cockpitError("
     <div class="card" style="margin-top:16px"><h3>Basis of the premium-cardholder LTV (how the ₱ figure is built)</h3>
       <div id="xsLtvBasis"></div></div>
   </div>
+  <div class="tab" id="tab-research">
+    <h2>Research — Philippine credit-card market</h2>
+    <div class="sub">Source: <span class="mono" style="font-size:11.5px">docs/research/ph-card-rewards-benchmarks.md</span> (two research passes, 2026-08-08 and 2026-08-09), plus BSP facts already cited elsewhere in this cockpit. This tab states plainly what was found — and, just as importantly, what was not.</div>
+    <div class="card" style="border-left:3px solid var(--bad)">
+      <h3>The honest gap — why rwdEarnRate ships at 0</h3>
+      <div style="font-size:13.5px;line-height:1.65">Redemption value (peso value realized per rewards point) was <b class="bad">not sourced for any issuer, after two research passes</b> specifically targeting Terms &amp; Conditions pages. Every T&amp;C or rewards-program page reached (BPI, Security Bank, RCBC, HSBC PH) confirms points can be redeemed but defers the actual conversion rate to an unfetched catalogue, app dashboard, or a "may change without prior notice" clause. Without a redemption value, <b>effective cost cannot be derived</b> — multiplying a real earn rate by an invented redemption value would fabricate a number. That is why the model's <span class="mono" id="rschRwd"></span> parameter ships at exactly zero: it is the honest placeholder, not a calibrated estimate, until this gap closes.</div>
+    </div>
+    <div class="grid" style="margin-top:16px">
+      <div class="card">
+        <h3>A. Earn rates by issuer (points per peso spent)</h3>
+        <table>
+          <tr><th class="l">Issuer</th><th class="l">Card</th><th class="l">Earn rate (as published)</th></tr>
+          <tr><td class="l">BPI</td><td class="l">Platinum Rewards Mastercard</td><td class="l">2 points / ₱30 local spend, 2 points / ₱20 foreign spend</td></tr>
+          <tr><td class="l">BPI</td><td class="l">Rewards Card (entry tier)</td><td class="l">1 point / ₱35 spend</td></tr>
+          <tr><td class="l">Security Bank</td><td class="l">World Mastercard</td><td class="l">3 BetterBanking points / ₱20 spend</td></tr>
+          <tr><td class="l">Security Bank</td><td class="l">Platinum Mastercard</td><td class="l">2 BetterBanking points / ₱20 spend</td></tr>
+          <tr><td class="l">Security Bank</td><td class="l">Gold Mastercard</td><td class="l">1 BetterBanking point / ₱20 spend</td></tr>
+          <tr><td class="l">RCBC</td><td class="l">Bankard-style card</td><td class="l">Points from as low as ₱10 spend</td></tr>
+          <tr><td class="l">RCBC</td><td class="l">AirAsia co-brand</td><td class="l">AirAsia points from as low as ₱22 spend</td></tr>
+          <tr><td class="l">RCBC</td><td class="l">Online/overseas card</td><td class="l">Up to 5x points online &amp; overseas</td></tr>
+          <tr><td class="l">HSBC PH</td><td class="l">Rewards card</td><td class="l">1 point / ₱20 spend, 4× on dining/shopping/online/overseas</td></tr>
+        </table>
+        <div class="note">Not sourced: BDO (connection failures both passes), Metrobank (JS-rendered, no figures in static HTML), UnionBank (403 Akamai block, retried with browser UA, still blocked), PNB (403 Forbidden, same retry), EastWest (guessed paths 404'd, homepage never parsed), Citi PH (not attempted — sold to UnionBank 2022, not independently verified here). Ratios above are not directly comparable across issuers without a redemption value (see below).</div>
+      </div>
+      <div class="card">
+        <h3>D. Cashback headline rates</h3>
+        <table>
+          <tr><th class="l">Issuer</th><th class="l">Card</th><th class="l">Headline cashback</th></tr>
+          <tr><td class="l">Security Bank</td><td class="l">Complete Cashback Platinum Mastercard</td><td class="l">5% groceries · 4% gas · 3% utilities · 2% dining · 1% shopping</td></tr>
+          <tr><td class="l">Security Bank</td><td class="l">Wave Mastercard</td><td class="l">1% online purchases (min. ₱1,000 spend to earn)</td></tr>
+          <tr><td class="l">HSBC PH</td><td class="l">Gold Visa Cashback</td><td class="l">Up to 8% dining · 5% shopping &amp; entertainment</td></tr>
+        </table>
+        <div class="note">Monthly/annual caps were <b>not sourced</b> for any of the three cards above — headline percentages only. Do not assume caps are zero or present; treat as unknown.</div>
+      </div>
+    </div>
+    <div class="grid" style="margin-top:16px">
+      <div class="card">
+        <h3>F. Expiry and breakage</h3>
+        <div style="font-size:13px;line-height:1.7">
+        <b>BPI</b> (the one hard numeric fact found): points do not expire as long as the member has at least one earning or redemption transaction within a rolling <b>60-month</b> window; separately, all points are forfeited <b>60 days</b> after the last account is closed or cancelled (BPI Rewards Terms &amp; Conditions).<br>
+        <b>RCBC</b> markets several cards as having "flexible, non-expiring Rewards Points" (qualitative claim, no numeric period).<br>
+        No numeric expiry period was found for <b>Security Bank</b> or <b>HSBC</b> in either pass. No breakage / non-redemption rate — published or estimated — was found for any issuer.</div>
+      </div>
+      <div class="card">
+        <h3>Coverage caveat</h3>
+        <div style="font-size:13px;line-height:1.7">Research is skewed toward <b>BPI, Security Bank, RCBC, and HSBC PH</b> — these are the only issuers with usable, sourced figures. <b>BDO</b> (connection timed out, then forcibly closed, both attempts), <b>Metrobank</b> (page loads but is a JS-rendered SPA — no figures in static HTML), <b>UnionBank</b> and <b>PNB</b> (403 blocked, both plain and browser-User-Agent retries), and <b>EastWest</b> (guessed URL paths 404'd; homepage fetched but never parsed) are largely or wholly unsourced. <b>Citi PH</b> was not attempted (its PH consumer business was sold to UnionBank in 2022, per general market knowledge, not verified here).</div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h3>BSP regulatory cross-check</h3>
+      <div style="font-size:13px;line-height:1.7">
+      <b class="ok">Sourced and used in this model:</b> the revolving-interest rate ceiling, BSP Circular 1165 (19-Jan-2023) — <b>3%/month, 36%/year</b> — on unpaid outstanding credit card balances. This cockpit's <span class="mono">apr</span> parameter sits at that ceiling, and <span class="mono">aprCap</span> encodes it explicitly so <span class="mono">apr</span> can never silently be raised past it.<br>
+      <b class="bad">Not sourced, either research pass:</b> a Philippine interchange-rate regulation, or any BSP rule specifically on rewards-program fees or disclosure. BSP's regulation index page (<span class="mono" style="font-size:11px">RegulationsList.aspx</span>) is JavaScript/SharePoint-list-driven with no regulation text in static HTML, and <span class="mono" style="font-size:11px">/regulations</span> requires an authenticated sign-in. No circular number was guessed to work around this.</div>
+    </div>
+    <div class="note" style="margin-top:14px" id="rschLive"></div>
+  </div>
   <div class="tab" id="tab-mc">
     <h2>Monte Carlo — 500 simulated futures</h2>
     <div class="sub">Each run perturbs credit losses (LogNormal σ 0.25), demand (persistent AR(1) shocks), payment behavior (±6% delinquency shift), and churn. The simulation explores uncertainty <em>around</em> the plan; the scenario buttons test whether the plan itself is wrong. Both are needed.</div>
@@ -291,23 +347,24 @@ const el = id=>document.getElementById(id);
 const SCHEMA = [
  ["Pricing", [
   ["ichgDom","Domestic interchange (issuer share)",0,0.03,0.00025,"%","Scheme interchange earned on domestic spend, the primary revenue engine post-Milestone-2. PLACEHOLDER pending scheme calibration — base 1.75%."],
+  ["ichgIntl","International interchange (issuer share)",0,0.025,0.00025,"%","Scheme interchange earned on cross-border/foreign-currency spend. Base 1.20% — typically lower than domestic under scheme rules. PLACEHOLDER pending scheme calibration."],
+  ["intlShare","Share of spend that is international",0,0.25,0.005,"%","Fraction of total billed volume that is cross-border spend and earns ichgIntl instead of ichgDom. Base 6%."],
+  ["schemeBps","Scheme assessment fee (bps of spend)",0,0.005,0.0001,"%","Visa/Mastercard per-transaction assessment fee, charged as a share of spend. Base 0.13%. A cost, not revenue — feeds schemeC alongside schemeTxnFee."],
+  ["schemeTxnFee","Scheme fixed fee per transaction (₱)",0,5,0.1,"n","Visa/Mastercard flat switching fee per transaction, independent of spend size. Base ₱1.50."],
+  ["apr","Revolving APR (annual, on unpaid balance)",0,0.03,0.001,"%","Interest charged on the unpaid statement balance customers carry. Hard-capped at aprCap below (BSP Circular 1165, 19-Jan-2023: 3%/month, 36%/year) — this slider's max is fixed to that ceiling and cannot be raised above it in this cockpit."],
+  ["rwdEarnRate","Rewards cost rate (share of eligible spend)",0,0.03,0.001,"%","Effective cost of rewards points/cashback as a fraction of eligible billed spend. Ships at 0 by explicit decision — see the Research tab: redemption value (peso per point) was not sourced for any PH issuer after two research passes, so any non-zero default here would be a fabricated cost. Move this slider only to explore hypothetical scenarios, not as a calibrated estimate."],
+  ["rwdEligibleShare","Rewards-eligible share of spend",0,1,0.05,"%","Share of billed spend that actually earns rewards (real programs exclude quasi-cash, government payments, utilities, etc.). Base 100% = no exclusions modelled yet, a conservative (cost-overstating) placeholder — see the Research tab for the sourcing gap on real exclusion lists."],
   ["floatm","Float months funded",0.8,1.6,0.05,"x","Average months of statement balance the bank funds before repayment. Drives the float portion of funded assets = statement × this."]]],
- ["EMI conversion", [
-  ["emiRate","EMI rate / month (reducing)",0.01,0.05,0.0025,"%","Monthly interest on the declining balance when a customer terms-out their statement into 3- or 6-month installments. Base 3%."],
-  ["convFee","Conversion fee (financed)",0,0.1,0.005,"%","One-off fee on conversion, added to EMI principal (financed, not paid upfront) so it also earns interest. Base 5%."],
-  ["t3","3-month tenor share",0,1,0.05,"%","Split of conversions taking 3-month vs 6-month terms. 6-month share = 1 − this. Affects interest earned and default timing."],
-  ["plannedEmi","Planned-EMI share of good statements",0,0.3,0.01,"%","Share of non-delinquent statement volume the customer proactively splits into EMIs ('bill too big') at statement time."],
-  ["dPl","Default rate — planned EMIs",0,0.2,0.005,"%","Fraction of planned-EMI principal eventually lost. Lower than cure-path — these are healthier customers choosing to split."],
-  ["dCu","Default rate — cure-path EMIs",0,0.4,0.005,"%","Fraction lost on EMIs originated as a collections cure. Adversely selected (these customers already missed a payment), so 2–3× planned."]]],
  ["Credit loss dial", [
   ["ulOwn","Unit loss — own base",0.005,0.05,0.001,"%","Share of own-base billed volume ultimately charged off (the CEO's loss definition). Lower — these are the bank's known deposit customers."],
   ["ulOpen","Unit loss — open market",0.01,0.08,0.001,"%","Same for paid-acquisition customers. Higher — thinner files, adverse selection. Blended book loss drifts toward this as open market scales."],
   ["lossMult","Loss multiplier (stress)",0.5,3,0.05,"x","Scales both unit-loss dials together. 1.0 = plan; 1.75 = credit-stress scenario; 3.0 = severe. Multiplies every cohort and month."]]],
  ["Delinquency resolution", [
-  ["phiC","Terminal share curing (full pay)",0.1,0.7,0.01,"%","Of every peso that goes delinquent, the fraction that eventually cures via full payment. The three terminal shares (this + EMI + charge-off) sum to 1."],
-  ["phiE","Terminal share curing via EMI",0,0.4,0.01,"%","Fraction of delinquent balance rescued by converting to an installment plan — the main collections pressure-valve."],
+  ["phiC","Terminal share curing (full pay)",0.1,0.7,0.01,"%","Of every peso that goes delinquent, the fraction that eventually cures via full payment (cureF). The three terminal shares (this + the hzE-hazard cure share + charge-off) sum to 1."],
+  ["phiE","Terminal share curing via return-to-revolving",0,0.4,0.01,"%","Fraction of delinquent balance rescued and returned to the revolving book as performing debt (cureE) — the main collections pressure-valve. Prior to Milestone 5b this converted to an EMI instalment loan instead; EMI has been removed."],
   ["hzC","Monthly cure hazard",0.05,0.5,0.01,"%","Probability per month that a delinquent account cures. Higher = faster resolution, less time accruing in the aging buckets."],
-  ["hzE","Monthly EMI-conversion hazard",0,0.3,0.01,"%","Probability per month a delinquent account is converted to EMI rather than curing or aging further."],
+  ["hzE","Monthly return-to-revolving hazard",0,0.3,0.01,"%","Probability per month a delinquent account cures via the cureE path (returns to revBal as performing debt, or — under cureToRevBal:false — charges off immediately) rather than curing via cureF or aging further."],
+  ["dCu","Cure-path re-entry default rate",0,0.4,0.005,"%","Feeds the delinquency denominator (dqDenom) alongside phiC/phiE — NOT EMI-specific (EMI has been removed). Adversely selected relative to a fresh statement (these customers already missed a payment)."],
   ["rec","Recovery rate on charge-offs",0,0.3,0.01,"%","Cents-on-the-peso eventually recovered on written-off accounts, arriving after the recovery lag. Digital unsecured deep-market ≈ 8%."]]],
  ["Funnel — own base (the bank's existing customers)", [
   ["baseOwn","Total available base",1e6,6e6,1e5,"n","the bank's reachable existing-customer base fed into the credit funnel. Illustrative 4,000,000. Lifetime activated pool = base × the five stage rates below."],
@@ -339,9 +396,9 @@ const SCHEMA = [
   ["limElig","CLI eligibility share",0,1,0.05,"%","Share of customers eligible for the increase each review (on-time payers). Average limit = elig × laddered + (1−elig) × starting."],
   ["limCap","Maximum limit (₱)",5000,100000,1000,"n","Hard ceiling on any line. Base ₱20,000 — binds for eligible customers from ~M21, plateauing the book's average limit."]]],
  ["Variable & direct costs", [
-  ["cof","Cost of funds (annual)",0.03,0.12,0.0025,"%","Annual funding rate on receivables (float + delinquent + EMI book), ÷12 monthly, × liquidity buffer. the bank ≈ 7%."],
+  ["cof","Cost of funds (annual)",0.03,0.12,0.0025,"%","Annual funding rate on receivables (float + delinquent + revolving book), ÷12 monthly, × liquidity buffer. the bank ≈ 7%."],
   ["svc","Servicing / active / month (₱)",0,80,1,"n","Per-active-account cost of running the line each month (platform, support, statementing)."],
-  ["txnCost","Cost per transaction (₱)",0,10,0.5,"n","Switch/processing cost per QRPh transaction. Monthly cost = actives × transactions-each × this."],
+  ["txnCost","Cost per transaction (₱)",0,10,0.5,"n","Scheme (Visa/Mastercard) network/switching cost per card transaction. Monthly cost = actives × transactions-each × this."],
   ["txnPer","Transactions / active / month",1,10,0.5,"n","Average transactions per active customer per month — the multiplier on cost per transaction."],
   ["collRate","Collections % of delinquent",0,0.1,0.0025,"%","Collections cost as a share of the delinquent balance each month (agency/in-house blended)."],
   ["instapay","Payment processing / open-mkt active (₱)",0,30,1,"n","Repayment cost per open-market active — they pay via InstaPay/OTC. Own-base repay by auto-debit at ~zero (structural advantage)."],
@@ -354,7 +411,7 @@ const SCHEMA = [
   ["fixRamp","Ramp months",6,36,1,"n","Months over which fixed opex grows from the launch to the scale level."]]],
  ["Cross-sell (premium conversion)", [
   ["premConv","Premium card conversion rate",0,0.4,0.01,"%","Share of cross-sell-ready leads (12+ months proven repayment) that eventually convert to a premium credit card. Base 12% — conservative for a warm, pre-qualified, behaviour-scored base vs ~2-4% cold-market card conversion."],
-  ["premLTV","Premium cardholder lifetime value (₱)",5000,80000,1000,"n","Market-linked. Built from BSP FY2025 data: ~₱80k avg card receivable, up to 24%/yr interest (BSP cap 2%/mo), premium annual fees ₱4-6k, and interchange on ₱250-400k annual spend -> ~₱8-14k annual contribution over ~5 yrs, discounted. Editable."],
+  ["premLTV","Premium cardholder lifetime value (₱)",5000,80000,1000,"n","Market-linked. Built from BSP FY2025 data: ~₱80k avg card receivable, up to 36%/yr interest (BSP cap 3%/mo), premium annual fees ₱4-6k, and interchange on ₱250-400k annual spend -> ~₱8-14k annual contribution over ~5 yrs, discounted. Editable."],
   ["premCACavoided","Acquisition cost avoided per convert (₱)",0,10000,250,"n","What the bank would otherwise pay to acquire a qualified premium prospect in the open market (~₱2-5k incl. incentives). Here these leads are generated as a byproduct — this is pure avoided cost."],
   ["premDiscount","Discount rate on cross-sell value (annual)",0,0.3,0.01,"%","Applied because conversions and their value accrue in the future, beyond the 36-month window. Higher discount = more conservative present value."]]],
  ["Taxes", [
@@ -363,10 +420,10 @@ const SCHEMA = [
 ];
 
 const SCENARIOS = {
- "Base":{lossMult:1,demand:1,cpi:45},
- "Upside":{lossMult:0.8,demand:1.15,cpi:40},
- "Adverse":{lossMult:1.3,demand:0.9,cpi:52},
- "Demand stress":{lossMult:1,demand:0.5,cpi:59},
+ "Base":{lossMult:1,demand:1},
+ "Upside":{lossMult:0.8,demand:1.15},
+ "Adverse":{lossMult:1.3,demand:0.9},
+ "Demand stress":{lossMult:1,demand:0.5},
  "Credit stress":{lossMult:4.0,demand:1}};
 let curScen = "Base";
 
@@ -394,10 +451,10 @@ function syncPair(k){ document.querySelectorAll(`[data-k="${k}"]`).forEach(i=>{ 
 function buildScen(){
   const s = el("scen");
   s.innerHTML = Object.keys(SCENARIOS).map(n=>`<button data-s="${n}" class="${n===curScen?'on':''}">${n}</button>`).join("");
-  s.querySelectorAll("button").forEach(b=>b.onclick=()=>{ curScen=b.dataset.s; Object.assign(P,SCENARIOS[curScen]); ["lossMult","demand","cpi"].forEach(syncPair); buildScen(); recompute(); });
+  s.querySelectorAll("button").forEach(b=>b.onclick=()=>{ curScen=b.dataset.s; Object.assign(P,SCENARIOS[curScen]); ["lossMult","demand"].forEach(syncPair); buildScen(); recompute(); });
 }
 
-const TABS=[["start","Start here"],["inputs","Inputs"],["dash","Dashboard"],["funnel","Funnel"],["ue","Unit economics"],["pnl","P&L"],["xsell","Cross-sell"],["mc","Monte Carlo"],["shock","Timed shock"]];
+const TABS=[["start","Start here"],["inputs","Inputs"],["dash","Dashboard"],["funnel","Funnel"],["ue","Unit economics"],["pnl","P&L"],["xsell","Cross-sell"],["research","Research"],["mc","Monte Carlo"],["shock","Timed shock"]];
 let curTab="start";
 function buildNav(){
   el("nav").innerHTML = TABS.map(([id,l])=>`<button data-t="${id}" class="${id===curTab?'on':''}">${l}</button>`).join("");
@@ -613,7 +670,7 @@ function funnelRamp(){
 function ueRows(m){
   const i=m-1, B=R.billed[i]/100;
   if(B<=0) return null;
-  const rev=[["EMI interest",R.emiInt[i]],["Conversion fees",R.revConv[i]],["Penalties collected",R.penColl[i]],["Interchange income",R.revIchg[i]],["Interest income",R.revInt[i]]];
+  const rev=[["Penalties collected",R.penColl[i]],["Interchange income",R.revIchg[i]],["Interest income",R.revInt[i]]];
   const cost=[["Gross receipts tax",R.grt[i]],["Cost of funds",R.cof[i]],["Net credit losses",R.ncl[i]],["Fraud losses",R.fraud[i]],["Collections",R.collC[i]],["Servicing",R.svcC[i]],["Transaction costs",R.txnC[i]],["Scheme fees",R.schemeC[i]],["Payment processing",R.payC[i]],["Customer acquisition",R.cac[i]],["Credit bureau",R.bureauC[i]],["Onboarding & KYC",R.kycC[i]]];
   return {B,rev:rev.map(([l,v])=>[l,v/B]),cost:cost.map(([l,v])=>[l,v/B]),fixed:R.fixC[i]/B};
 }
@@ -651,13 +708,11 @@ function ue(){
 let pnlMode="val", pnlWY=2;
 const PNL_SUMS={_dcost:["grt","cof","ncl","fraud"]};
 const PNL_ROWS=[
-   ["REVENUE",null],["EMI interest income","emiInt"],["Conversion fee income","revConv"],["Penalty income (collected)","penColl"],["Interchange income","revIchg"],["Interest income","revInt"],["Total revenue","revTot","total"],
+   ["REVENUE",null],["Penalty income (collected)","penColl"],["Interchange income","revIchg"],["Interest income","revInt"],["Total revenue","revTot","total"],
    ["DIRECT COSTS",null],["Gross receipts tax","grt"],["Cost of funds","cof"],["Net credit losses (cash)","ncl"],["Fraud losses","fraud"],["Total direct costs","_dcost","total"],
    ["OPERATING COSTS",null],["Customer acquisition (CAC)","cac"],["Credit bureau (TransUnion)","bureauC"],["Onboarding & KYC","kycC"],["Servicing","svcC"],["Transaction costs","txnC"],["Collections","collC"],["Scheme fees","schemeC"],["Payment processing","payC"],["Fixed opex (memo)","fixC","mut"],["Total operating costs","opex","total"],
    ["RESULT",null],["Pre-tax income","pretax"],["Net income — management","ni","total"],["Provision expense (PFRS 9)","prov"],["Net income — statutory","niStat","total"],["Cumulative NI — management","cum","total"],["Cumulative NI — statutory","cumStat","total"]];
 const PNL_DESC={
-  emiInt:"Interest when big statements are split into instalments",
-  revConv:"One-off fee to convert a balance into EMI",
   penColl:"Late-payment penalties actually collected from delinquents",
   revIchg:"Scheme interchange earned on customer card spend",
   revInt:"Monthly interest on balances customers carry",
@@ -873,7 +928,7 @@ function narrateMC(){
    `The deepest funding hole before profits fill it back is about <b>${peso(medDD)}</b> in the typical case and as much as <b>${peso(worstDD)}</b> in the worst 1-in-20. `+
    `Credit losses settle around <b>${medLoss.toFixed(1)}%</b> of billed volume in the median future and reach <b>${p95Loss.toFixed(1)}%</b> in the worst 1-in-20 — `+
    (p95Loss>4 ? `so there is real risk of breaching the 4% loss ceiling.` : `comfortably inside the 4% loss ceiling.`)+
-   ` <span style="color:#6B7A74">Remember: this explores luck <em>around</em> the ${curScen} plan. Whether the plan itself is right — especially whether customers will transact at the 8% fee — is what the scenario buttons test.</span>`;
+   ` <span style="color:#6B7A74">Remember: this explores luck <em>around</em> the ${curScen} plan. Whether the plan itself is right — especially whether customers will spend enough on the card and revolve balances at the assumed rate — is what the scenario buttons test.</span>`;
 }
 
 function xsell(){
@@ -948,14 +1003,19 @@ function xsell(){
       <tr><th class="l">Component (per year)</th><th>₱ / yr</th><th class="l">Market basis</th></tr>
       <tr><td class="l">Annual fee (net of waivers)</td><td>${fmt(annFee)}</td><td class="l">PH premium/gold card annual fees run ₱4,000–6,000+ (range ₱1,550 up to ₱30,000).</td></tr>
       <tr><td class="l">Interchange on spend</td><td>${fmt(interchange)}</td><td class="l">~₱250–400k annual premium-cardholder spend × ~1.5% issuer share.</td></tr>
-      <tr><td class="l">Net interest margin on revolving</td><td>${fmt(intMargin)}</td><td class="l">Share of ~₱80k avg receivable (BSP, Jun-2025) at up to 24%/yr (BSP cap 2%/mo) less ~7% funding.</td></tr>
+      <tr><td class="l">Net interest margin on revolving</td><td>${fmt(intMargin)}</td><td class="l">Share of ~₱80k avg receivable (BSP, Jun-2025) at up to 36%/yr (BSP cap 3%/mo) less ~7% funding.</td></tr>
       <tr class="total"><td class="l">Annual contribution</td><td>${fmt(annualContrib)}</td><td class="l"></td></tr>
       <tr><td class="l">× discounted annuity factor (${life} yrs @ ${(100*disc).toFixed(0)}%)</td><td>${annuityFactor.toFixed(2)}×</td><td class="l"></td></tr>
       <tr class="total"><td class="l">Implied lifetime value (raw build)</td><td>${fmt(impliedLTV)}</td><td class="l">The ₱${fmt(ltv)} default is set deliberately below this, as a conservative haircut on uncertain conversion-era spend and retention. Slider overrides.</td></tr>
     </table>
-    <p style="margin:8px 0 0;color:#6B7A74">Separately, each convert avoids ₱${fmt(avoided)} of cold acquisition cost the bank would otherwise pay (~₱2,000–5,000 incl. incentives for a qualified prospect). Sources: BSP credit-card receivables data (Jun-2025: ₱1.04tn, up from ₱791bn); BSP interest-rate cap (2%/mo); published PH premium card annual fees. Figures are illustrative and fully editable.</p>
+    <p style="margin:8px 0 0;color:#6B7A74">Separately, each convert avoids ₱${fmt(avoided)} of cold acquisition cost the bank would otherwise pay (~₱2,000–5,000 incl. incentives for a qualified prospect). Sources: BSP credit-card receivables data (Jun-2025: ₱1.04tn, up from ₱791bn); BSP interest-rate cap (3%/mo, BSP Circular 1165); published PH premium card annual fees. Figures are illustrative and fully editable.</p>
   </div>`;
   el("xsLtvBasis").innerHTML=bh;
+}
+function research(){
+  const rwd=el("rschRwd"); if(rwd) rwd.textContent="rwdEarnRate";
+  const live=el("rschLive");
+  if(live) live.innerHTML=`Live model readout — current inputs: <span class="mono">rwdEarnRate = ${(100*P.rwdEarnRate).toFixed(2)}%</span> of eligible spend, <span class="mono">rwdEligibleShare = ${(100*P.rwdEligibleShare).toFixed(0)}%</span> of billed volume. Both are on the Inputs tab, Pricing section. At the current rwdEarnRate, rewards cost this month is <b>₱${fmt((R.rwd&&R.rwd[35])||0)}</b> at M36 — zero unless you deliberately move the slider away from its shipped default.`;
 }
 // ===================== TIMED SHOCK TAB =====================
 const SHK_PRESETS={
@@ -1087,7 +1147,7 @@ function shockTab(){
 function recompute(){
   R = simulate(P);
   mcRuns=null; el("mcVerdict").textContent="Inputs changed — press run to re-simulate.";
-  verdict(); dash(); funnel(); ue(); pnl(); xsell(); shockTab();
+  verdict(); dash(); funnel(); ue(); pnl(); xsell(); research(); shockTab();
 }
 el("ueMonth")?.addEventListener("change",ue);
 function startPage(){
@@ -1095,14 +1155,15 @@ function startPage(){
    ["Inputs","Every editable assumption in one place, grouped by theme (pricing, funnel, costs, cross-sell). Each has a short note explaining it. Change anything here and the whole cockpit updates."],
    ["Dashboard","The headline picture: cumulative income on three bases (operating, cash, statutory) with breakeven markers, plus monthly revenue vs cost. Start here after Inputs."],
    ["Funnel","How customers are acquired — the six-stage funnel for both channels (own base and open market), the activation ramp, and the net-active user base after churn and delinquency."],
-   ["Unit economics","The per-\u20b1100-billed ledger: every revenue and cost line, the contribution margin, and the credit-loss buffer. This is where the '8% fee absorbs a lot of loss' story is proven."],
+   ["Unit economics","The per-\u20b1100-billed ledger: every revenue and cost line, the contribution margin, and the credit-loss buffer. This is where the 'interchange and revolving interest absorb a lot of loss' story is proven."],
    ["P&L","The full itemised profit &amp; loss, monthly and by year, on both management (cash) and statutory (PFRS 9) bases."],
    ["Cross-sell","The strategic prize: leads with clean payment history, how many convert to premium products, and the market-linked value of that pipeline — shown separately from the product's own P&L."],
+   ["Research","What's actually been sourced from the Philippine card market \u2014 earn rates, cashback headlines, expiry rules \u2014 and, just as importantly, the redemption-value gap that keeps rwdEarnRate at zero."],
    ["Monte Carlo","500 randomised futures showing the range of outcomes, not just the central case. Press \u2018Run\u2019 and read the probability of breaking even within 24 months."]];
   el("startTabs").innerHTML=tabs.map(([n,d])=>`<div style="padding:5px 0;border-bottom:1px solid var(--hair)"><b>${n}.</b> ${d}</div>`).join("");
   const sens=[
-   ["Demand (usage per customer)","bad","The single biggest risk. Halving it never breaks even; it also has no offsetting benefit. Everything hinges on willingness to pay the 8% fee."],
-   ["Processing fee %","warn","The revenue engine. Small changes move breakeven sharply — but raising it may itself suppress demand, so the two must be considered together."],
+   ["Demand (usage per customer)","bad","The single biggest risk. Halving it never breaks even; it also has no offsetting benefit. Everything hinges on customers actually spending on the card."],
+   ["Domestic &amp; international interchange","warn","The primary revenue engine on every transaction. Small changes move breakeven sharply — set by scheme rules, not the bank."],
    ["Credit-check pass rates","warn","Tighter approval means a smaller, cleaner book but higher bureau cost per funded customer. Trades scale and cost against credit quality."],
    ["Unit loss / loss multiplier","ok","Matters, but the product is resilient here — it takes a large, sustained loss increase to threaten viability."],
    ["Open-market size &amp; ramp","warn","Governs how fast the book scales and how much high-loss volume arrives early. The main growth-vs-risk timing lever."],

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>the bank RLC — Simulation Cockpit</title>
+<title>the bank Credit Card — Simulation Cockpit</title>
 <!-- self-contained: no external fonts/network -->
 <style>
 :root{--paper:#FAFAF7;--ink:#16261F;--mut:#6B7A74;--hair:#E3E5E0;--ok:#0E7A5F;--bad:#C43D2F;--warn:#C98A12;--card:#FFFFFF;}
@@ -80,7 +80,7 @@ window.addEventListener("error",function(e){window.__cockpitError((e&&e.message)
 window.addEventListener("unhandledrejection",function(e){window.__cockpitError("promise: "+((e&&e.reason&&e.reason.message)||(e&&e.reason)||"unknown"));});
 </script>
 <header>
-  <h1>Revolving Credit Line <span>— simulation cockpit · 36-month horizon · all figures ₱</span></h1>
+  <h1>Physical Credit Card <span>— simulation cockpit · 36-month horizon · all figures ₱</span></h1>
   <div class="scen" id="scen"></div>
 </header>
 <div id="calNotice" style="margin:0 28px 12px;padding:12px 16px;border:1px solid var(--warn);border-left:3px solid var(--warn);border-radius:8px;background:var(--card);font-size:12.5px;line-height:1.55;color:var(--ink)">
@@ -117,7 +117,7 @@ window.addEventListener("unhandledrejection",function(e){window.__cockpitError("
     <div class="sub">A five-minute orientation. This is a live model: every number recalculates the moment you move a slider, so the fastest way to understand the product is to change something and watch what moves.</div>
     <div class="card" style="border-left:3px solid var(--ok)">
       <h3>What this is for</h3>
-      <div style="font-size:13.5px;line-height:1.65">This cockpit answers one question: <b>should the bank launch a QRPh-only revolving credit line, and on what terms?</b> It simulates the product month by month over three years — who signs up, how much they spend, who pays and who defaults, what it costs to run, and when it turns a profit. Crucially, it also values the product's real strategic prize: the pipeline of proven, pre-qualified customers it manufactures for the bank's premium card and lending business. Use it live in the discussion — change an assumption anyone questions and see the answer update instantly, rather than debating in the abstract.</div>
+      <div style="font-size:13.5px;line-height:1.65">This cockpit answers one question: <b>should the bank launch a physical Visa/Mastercard credit card, and on what terms?</b> It simulates the product month by month over three years — who signs up, how much they spend, who revolves a balance and who defaults, what it costs to run, and when it turns a profit. The two revenue engines are scheme <b>interchange</b> earned on every transaction and <b>interest on revolved balances</b> at the BSP-capped rate (36%/year); card <b>rewards</b> are a real cost line in the model but currently unpriced (ships at zero) pending redemption-value research — see the new <b>Research</b> tab. Crucially, it also values the product's real strategic prize: the pipeline of proven, pre-qualified customers it manufactures for the bank's premium card and lending business. Use it live in the discussion — change an assumption anyone questions and see the answer update instantly, rather than debating in the abstract.</div>
     </div>
     <div class="grid" style="margin-top:16px">
       <div class="card">
@@ -129,7 +129,7 @@ window.addEventListener("unhandledrejection",function(e){window.__cockpitError("
       </div>
       <div class="card">
         <h3>The one thing to remember</h3>
-        <div style="font-size:13px;line-height:1.7">This product is <b class="ok" style="font-weight:600">remarkably resistant to credit losses</b> — even tripling defaults keeps it viable, because the 8% fee absorbs a lot. But it is <b class="bad" style="font-weight:600">fragile to demand</b>: if customers won't transact at an 8% fee and usage comes in at half of plan, it never breaks even. So the real go/no-go question is not "what will losses be?" but <b>"will people pay 8%?"</b> — which only a pilot can answer. Try the <b>Demand stress</b> button to see this directly.</div>
+        <div style="font-size:13px;line-height:1.7">This product is <b class="ok" style="font-weight:600">remarkably resistant to credit losses</b> — even tripling defaults keeps it viable, because interchange plus interest on revolved balances absorbs a lot. But it is <b class="bad" style="font-weight:600">fragile to demand</b>: if customers don't spend on the card, or don't carry (revolve) a balance at the assumed rate, and usage comes in at half of plan, it never breaks even. So the real go/no-go question is not "what will losses be?" but <b>"will customers spend enough on this card, and revolve balances, at the rates we've assumed?"</b> — which only a pilot can answer. Try the <b>Demand stress</b> button to see this directly.</div>
       </div>
     </div>
     <div class="card" style="margin-top:16px">
@@ -231,6 +231,62 @@ window.addEventListener("unhandledrejection",function(e){window.__cockpitError("
     <div class="card" style="margin-top:16px"><h3>Basis of the premium-cardholder LTV (how the ₱ figure is built)</h3>
       <div id="xsLtvBasis"></div></div>
   </div>
+  <div class="tab" id="tab-research">
+    <h2>Research — Philippine credit-card market</h2>
+    <div class="sub">Source: <span class="mono" style="font-size:11.5px">docs/research/ph-card-rewards-benchmarks.md</span> (two research passes, 2026-08-08 and 2026-08-09), plus BSP facts already cited elsewhere in this cockpit. This tab states plainly what was found — and, just as importantly, what was not.</div>
+    <div class="card" style="border-left:3px solid var(--bad)">
+      <h3>The honest gap — why rwdEarnRate ships at 0</h3>
+      <div style="font-size:13.5px;line-height:1.65">Redemption value (peso value realized per rewards point) was <b class="bad">not sourced for any issuer, after two research passes</b> specifically targeting Terms &amp; Conditions pages. Every T&amp;C or rewards-program page reached (BPI, Security Bank, RCBC, HSBC PH) confirms points can be redeemed but defers the actual conversion rate to an unfetched catalogue, app dashboard, or a "may change without prior notice" clause. Without a redemption value, <b>effective cost cannot be derived</b> — multiplying a real earn rate by an invented redemption value would fabricate a number. That is why the model's <span class="mono" id="rschRwd"></span> parameter ships at exactly zero: it is the honest placeholder, not a calibrated estimate, until this gap closes.</div>
+    </div>
+    <div class="grid" style="margin-top:16px">
+      <div class="card">
+        <h3>A. Earn rates by issuer (points per peso spent)</h3>
+        <table>
+          <tr><th class="l">Issuer</th><th class="l">Card</th><th class="l">Earn rate (as published)</th></tr>
+          <tr><td class="l">BPI</td><td class="l">Platinum Rewards Mastercard</td><td class="l">2 points / ₱30 local spend, 2 points / ₱20 foreign spend</td></tr>
+          <tr><td class="l">BPI</td><td class="l">Rewards Card (entry tier)</td><td class="l">1 point / ₱35 spend</td></tr>
+          <tr><td class="l">Security Bank</td><td class="l">World Mastercard</td><td class="l">3 BetterBanking points / ₱20 spend</td></tr>
+          <tr><td class="l">Security Bank</td><td class="l">Platinum Mastercard</td><td class="l">2 BetterBanking points / ₱20 spend</td></tr>
+          <tr><td class="l">Security Bank</td><td class="l">Gold Mastercard</td><td class="l">1 BetterBanking point / ₱20 spend</td></tr>
+          <tr><td class="l">RCBC</td><td class="l">Bankard-style card</td><td class="l">Points from as low as ₱10 spend</td></tr>
+          <tr><td class="l">RCBC</td><td class="l">AirAsia co-brand</td><td class="l">AirAsia points from as low as ₱22 spend</td></tr>
+          <tr><td class="l">RCBC</td><td class="l">Online/overseas card</td><td class="l">Up to 5x points online &amp; overseas</td></tr>
+          <tr><td class="l">HSBC PH</td><td class="l">Rewards card</td><td class="l">1 point / ₱20 spend, 4× on dining/shopping/online/overseas</td></tr>
+        </table>
+        <div class="note">Not sourced: BDO (connection failures both passes), Metrobank (JS-rendered, no figures in static HTML), UnionBank (403 Akamai block, retried with browser UA, still blocked), PNB (403 Forbidden, same retry), EastWest (guessed paths 404'd, homepage never parsed), Citi PH (not attempted — sold to UnionBank 2022, not independently verified here). Ratios above are not directly comparable across issuers without a redemption value (see below).</div>
+      </div>
+      <div class="card">
+        <h3>D. Cashback headline rates</h3>
+        <table>
+          <tr><th class="l">Issuer</th><th class="l">Card</th><th class="l">Headline cashback</th></tr>
+          <tr><td class="l">Security Bank</td><td class="l">Complete Cashback Platinum Mastercard</td><td class="l">5% groceries · 4% gas · 3% utilities · 2% dining · 1% shopping</td></tr>
+          <tr><td class="l">Security Bank</td><td class="l">Wave Mastercard</td><td class="l">1% online purchases (min. ₱1,000 spend to earn)</td></tr>
+          <tr><td class="l">HSBC PH</td><td class="l">Gold Visa Cashback</td><td class="l">Up to 8% dining · 5% shopping &amp; entertainment</td></tr>
+        </table>
+        <div class="note">Monthly/annual caps were <b>not sourced</b> for any of the three cards above — headline percentages only. Do not assume caps are zero or present; treat as unknown.</div>
+      </div>
+    </div>
+    <div class="grid" style="margin-top:16px">
+      <div class="card">
+        <h3>F. Expiry and breakage</h3>
+        <div style="font-size:13px;line-height:1.7">
+        <b>BPI</b> (the one hard numeric fact found): points do not expire as long as the member has at least one earning or redemption transaction within a rolling <b>60-month</b> window; separately, all points are forfeited <b>60 days</b> after the last account is closed or cancelled (BPI Rewards Terms &amp; Conditions).<br>
+        <b>RCBC</b> markets several cards as having "flexible, non-expiring Rewards Points" (qualitative claim, no numeric period).<br>
+        No numeric expiry period was found for <b>Security Bank</b> or <b>HSBC</b> in either pass. No breakage / non-redemption rate — published or estimated — was found for any issuer.</div>
+      </div>
+      <div class="card">
+        <h3>Coverage caveat</h3>
+        <div style="font-size:13px;line-height:1.7">Research is skewed toward <b>BPI, Security Bank, RCBC, and HSBC PH</b> — these are the only issuers with usable, sourced figures. <b>BDO</b> (connection timed out, then forcibly closed, both attempts), <b>Metrobank</b> (page loads but is a JS-rendered SPA — no figures in static HTML), <b>UnionBank</b> and <b>PNB</b> (403 blocked, both plain and browser-User-Agent retries), and <b>EastWest</b> (guessed URL paths 404'd; homepage fetched but never parsed) are largely or wholly unsourced. <b>Citi PH</b> was not attempted (its PH consumer business was sold to UnionBank in 2022, per general market knowledge, not verified here).</div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h3>BSP regulatory cross-check</h3>
+      <div style="font-size:13px;line-height:1.7">
+      <b class="ok">Sourced and used in this model:</b> the revolving-interest rate ceiling, BSP Circular 1165 (19-Jan-2023) — <b>3%/month, 36%/year</b> — on unpaid outstanding credit card balances. This cockpit's <span class="mono">apr</span> parameter sits at that ceiling, and <span class="mono">aprCap</span> encodes it explicitly so <span class="mono">apr</span> can never silently be raised past it.<br>
+      <b class="bad">Not sourced, either research pass:</b> a Philippine interchange-rate regulation, or any BSP rule specifically on rewards-program fees or disclosure. BSP's regulation index page (<span class="mono" style="font-size:11px">RegulationsList.aspx</span>) is JavaScript/SharePoint-list-driven with no regulation text in static HTML, and <span class="mono" style="font-size:11px">/regulations</span> requires an authenticated sign-in. No circular number was guessed to work around this.</div>
+    </div>
+    <div class="note" style="margin-top:14px" id="rschLive"></div>
+  </div>
   <div class="tab" id="tab-mc">
     <h2>Monte Carlo — 500 simulated futures</h2>
     <div class="sub">Each run perturbs credit losses (LogNormal σ 0.25), demand (persistent AR(1) shocks), payment behavior (±6% delinquency shift), and churn. The simulation explores uncertainty <em>around</em> the plan; the scenario buttons test whether the plan itself is wrong. Both are needed.</div>
@@ -290,7 +346,21 @@ const DEFAULTS = {
   // the statement/payment grace window. Replaces floatm as the structural basis of floatA;
   // floatm is retained as a buffer multiplier on top of it (see the floatA comment below).
   graceDays: 21,
-  emiRate: 0.03, convFee: 0.05, t3: 0.45, plannedEmi: 0.10, dPl: 0.04, dCu: 0.12,
+  // RETIRED AS INPUTS (Milestone 5b package a). EMI ("equated monthly instalment"
+  // conversion) has been DELETED from the engine — it was a relic of the RLC
+  // revolving-digital-credit fork with no place in a physical credit-card model. The engine
+  // no longer reads emiRate, convFee, t3, or plannedEmi anywhere. Kept as DEFAULTS keys
+  // (not deleted) following the floatm/revolveRate/payRate precedent — historical
+  // Excel-builder rows and the Milestone 3b/5a decision record still reference them, and
+  // deleting the keys entirely would silently shrink the DEFAULTS key set check.js CHECK 2
+  // guards. See docs/project-milestones.md Milestone 5b for the removal record.
+  emiRate: 0.03, convFee: 0.05, t3: 0.45, plannedEmi: 0.10,
+  // dPl was the planned-EMI-leg default rate for dBlend (EMI's blended default rate) —
+  // RETIRED alongside EMI, same reasoning as above.
+  dPl: 0.04,
+  // dCu is NOT retired — it is NOT EMI-specific. It still feeds dqDenom = (1 - phiC - phiE)
+  // + phiE * dCu below, which is read every month regardless of EMI's existence.
+  dCu: 0.12,
   ulOwn: 0.025, ulOpen: 0.04,
   phiC: 0.42, phiE: 0.18, hzC: 0.22, hzE: 0.09, rec: 0.08, recLag: 6,
   baseOwn: 4000000, owApply: 0.18, owKyc: 0.92, owCredit: 0.50, owApprove: 0.82, owActivate: 0.86, hazOwn: 0.055, ownRampMonths: 6, cacOwn: 75,
@@ -304,7 +374,10 @@ const DEFAULTS = {
   fixStart: 4000000, fixEnd: 12000000, fixRamp: 24,
   grt: 0.05, cit: 0.25,
   fraudOwn: 0.001, fraudOm: 0.004,
-  eclDQ: [0.25, 0.45, 0.60, 0.75, 0.85, 0.92], eclEmi: 0.06, eclFloat: 0.01,
+  eclDQ: [0.25, 0.45, 0.60, 0.75, 0.85, 0.92], eclFloat: 0.01,
+  // eclEmi RETIRED (Milestone 5b package a) alongside EMI — no emiOut asset remains to
+  // provision against. Kept as a DEFAULTS key, not deleted (same precedent as above).
+  eclEmi: 0.06,
   // eclRev is PLACEHOLDER — stage-1 PFRS 9 coverage on the PERFORMING revolving balance
   // (revBal after the Milestone 3b delinquency outflow IS the performing balance; the
   // non-performing share already exits into dq[] and is covered by eclDQ instead). Set
@@ -380,18 +453,48 @@ const DEFAULTS = {
   // revolving balance, starting the following month (this month's segInt is computed on
   // the OPENING segBalIn, before cureE arrives — the same one-month seasoning lag 3b/3c
   // already use for every other balance-sourced flow). cureF's treatment is UNCHANGED by
-  // this flag — it still vanishes with no booking; only the EMI-conversion leg is
-  // re-routed. EMI itself is NOT removed here (that is Milestone 5b): emiOrig simply stops
-  // reading cureE and becomes driven by planned alone: emiOrig = planned * (1 + convFee).
-  // revConv (the conversion-fee revenue) and dBlend (the blended EMI default rate) are
-  // updated symmetrically — charging a "conversion fee" or blending in cureE's default
-  // rate on money that no longer converts to EMI would be its own inconsistency.
+  // this flag — it still vanishes with no booking; only the (former) EMI-conversion leg is
+  // re-routed.
   //
-  // cureToRevBal: false reproduces the PRE-5a engine EXACTLY, bit-for-bit — see
-  // tests/fixtures/model_3d_frozen.js and audit.js's flag-off invariance test. This is the
-  // rwdEarnRate-precedent pattern (Milestone 3d): ship the new behaviour as the live
-  // default, but keep an exact off-switch that proves the change is genuinely additive.
+  // ---- Milestone 5b package (a): EMI DELETED, cureToRevBal: false REDEFINED -------------
+  // EMI itself has now been removed from the engine entirely (Milestone 5b package a — see
+  // docs/project-milestones.md). cureToRevBal: false can therefore no longer feed cureE into
+  // an EMI conversion that no longer exists. It is REDEFINED (not removed — the flag is kept)
+  // as a genuinely conservative alternative scenario: cured balance does NOT return to
+  // revBal; instead cureE exits the model via IMMEDIATE charge-off straight to ncl (see
+  // cureEChargeOff in the loop body), with NO recovery lag — deliberately NOT routed through
+  // co/coHist, so it can never earn a lagged P.rec recovery the way a normal charge-off does.
+  // This makes cureToRevBal: false STRICTLY WORSE than true (cured money is written off
+  // outright rather than becoming a performing, interest-earning balance), which is the
+  // conservative direction the flag is meant to represent.
+  //
+  // cureToRevBal: false is THEREFORE NO LONGER BIT-IDENTICAL to any historical frozen engine
+  // (it used to reproduce tests/fixtures/model_3d_frozen.js exactly — that gate is retired,
+  // see audit.js TEST 14a and tests/reduction.js for the retirement notes; the frozen
+  // fixtures themselves are left on disk unmodified as historical artifacts). true remains
+  // the live default (Master decision, Milestone 5a).
   cureToRevBal: true,
+  // ---- Annual fee (Milestone 7) — stock fee billed at account-year anniversaries -------
+  // docs/research/ph-card-annual-fees.md sources primary-card annual fees directly off two
+  // major PH issuers' own published fee tables (BPI, Security Bank) plus a qualitative
+  // confirmation from a third (RCBC). Mass-market/entry-tier primary-card fees cluster
+  // roughly PHP1,350-2,500/year (BPI Rewards Card 1,550; BPI Family 1,350; BPI Gold Rewards
+  // 2,250; BPI Amore Cashback 2,050; Security Bank Classic 2,000; Security Bank Gold 2,500),
+  // with premium tiers materially higher (BPI Platinum Rewards 4,000, BPI Signature 5,500,
+  // Security Bank Platinum 4,000, Security Bank World 5,000) and a handful of fee-free
+  // products at the bottom (BPI Free+/eCredit, Security Bank Wave/Next). annualFee is set to
+  // 2,000 — the Security Bank Classic (entry) tier figure, close to the BPI mass-market
+  // cluster's midpoint — as a PLACEHOLDER pending calibration to this product's actual
+  // target tier; it is NOT a blended/weighted average across issuers or tiers (no tier mix
+  // is assumed). Do not read this as a calibrated figure.
+  annualFee: 2000,
+  // annualFeeOn is the toggle distinguishing a fee-charging product configuration from a
+  // fee-free one (product-owner requirement, Milestone 7). Defaulted TRUE: all three sourced
+  // issuers (BPI, Security Bank, RCBC) charge an annual fee on their mass-market primary
+  // cards after the first year; fee-free products exist at each issuer but are the minority
+  // of the lineup (BPI Free+/eCredit; Security Bank Wave/Next), so charging is the realistic
+  // baseline for a mass-market physical card, not the exception.
+  annualFeeOn: true,
 };
 
 // Share of a segment's statement residual that is CARRIED rather than paid in full.
@@ -434,16 +537,6 @@ function stationaryDist(M) {
     if (s > 0) { pi = [nxt[0] / s, nxt[1] / s, nxt[2] / s]; } else { pi = nxt; }
   }
   return pi;
-}
-
-function emiSched(rate, tenor) {
-  const pay = rate / (1 - Math.pow(1 + rate, -tenor));
-  let bal = 1; const ints = [], prins = [];
-  for (let k = 0; k < 6; k++) {
-    if (k < tenor) { const i = bal * rate, p = pay - i; ints.push(i); prins.push(p); bal -= p; }
-    else { ints.push(0); prins.push(0); }
-  }
-  return { ints, prins };
 }
 
 // ---- TIMED SHOCK ------------------------------------------------------------
@@ -490,9 +583,6 @@ function simulate(P, shocks) {
   const baseLossMult = (sh.lossMult || 1) * P.lossMult;
   const TS = buildTimed(sh.timed, T);
   const churn = P.churn * (sh.churnMult || 1);
-  const s3 = emiSched(P.emiRate, 3), s6 = emiSched(P.emiRate, 6);
-  const bInt = [], bPrin = [];
-  for (let k = 0; k < 6; k++) { bInt.push(P.t3 * s3.ints[k] + (1 - P.t3) * s6.ints[k]); bPrin.push(P.t3 * s3.prins[k] + (1 - P.t3) * s6.prins[k]); }
 
   // originations — both channels: finite pool from six-stage funnel, worked through monthly
   const poolOwn = P.baseOwn * P.owApply * P.owKyc * P.owCredit * P.owApprove * P.owActivate;
@@ -533,9 +623,9 @@ function simulate(P, shocks) {
   const M = k => new Array(T).fill(0);
   const out = { billed: M(), billedOm: M(), actives: M(), activesOm: M(), stmt: M(), lossP: M(), dqIn: M(),
     dqTot: M(), co: M(), recov: M(), cureF: M(), cureE: M(), penPool: M(), penColl: M(),
-    emiOrig: M(), emiInt: M(), emiPrin: M(), emiDef: M(), emiOut: M(), floatA: M(), assets: M(),
-    revConv: M(), revIchg: M(), revInt: M(), revTot: M(), revBal: M(), revRepaid: M(), revCarried: M(), revDq: M(),
-    grt: M(), cof: M(), ncl: M(), fraud: M(), rwd: M(),
+    floatA: M(), assets: M(),
+    revIchg: M(), revInt: M(), revTot: M(), revBal: M(), revRepaid: M(), revCarried: M(), revDq: M(),
+    grt: M(), cof: M(), ncl: M(), fraud: M(), rwd: M(), annFeeRev: M(),
     cac: M(), bureauC: M(), kycC: M(), svcC: M(), txnC: M(), collC: M(), payC: M(), fixC: M(), schemeC: M(), opex: M(),
     pretax: M(), ni: M(), cum: M(), ecl: M(), prov: M(), niStat: M(), cumStat: M(),
     newAcc: tot.slice(), ownOrig: own, omOrig: om, profiles: M(), unitLoss: M(), cumOp: M(),
@@ -550,16 +640,16 @@ function simulate(P, shocks) {
   let goodAcct = 0; const blkAcct = [0, 0, 0, 0, 0, 0];
   let churnedCum = 0, chargedOffCum = 0;
 
-  let dq = [0, 0, 0, 0, 0, 0], penPool = 0, emiOut = 0, eclPrev = 0, revBal = 0;
+  let dq = [0, 0, 0, 0, 0, 0], penPool = 0, eclPrev = 0, revBal = 0;
   // segAcct/segBal (Milestone 3c) — good-standing accounts / revolving balance partitioned
   // by payment segment. segAcct is a partition of goodAcct; segBal is a partition of revBal.
   let segAcct = [0, 0, 0], segBal = [0, 0, 0];
-  const emiOrigNetHist = [], emiOrigHist = [], dBlendHist = [], coHist = [];
+  const coHist = [];
   const fullpayShareByCohort = new Array(T).fill(0);
 
   for (let t = 1; t <= T; t++) {
     const demandT = (sh.demandPath ? sh.demandPath[t - 1] : 1) * P.demand * (TS ? TS.demandMult[t - 1] : 1);
-    let billed = 0, billedOm = 0, actives = 0, activesOm = 0, lossP0 = 0, openSurv = 0;
+    let billed = 0, billedOm = 0, actives = 0, activesOm = 0, lossP0 = 0, openSurv = 0, annFeeRev = 0;
     for (let v = 1; v <= t; v++) {
       const age = t - v + 1;
       const surv = Math.pow(1 - churn, Math.max(0, age - P.churnStart));
@@ -568,6 +658,25 @@ function simulate(P, shocks) {
       const ulC0 = (ownShare[v - 1] * P.ulOwn + (1 - ownShare[v - 1]) * P.ulOpen) * CURVES.mat[age - 1] * CURVES.cal[t - 1];
       billed += b; actives += act; lossP0 += b * ulC0; openSurv += tot[v - 1] * surv;
       billedOm += b * (1 - ownShare[v - 1]); activesOm += act * (1 - ownShare[v - 1]);
+      // ---- Annual fee (Milestone 7) — charged ONCE per vintage at each 12-month account-age
+      // anniversary (12, 24, 36), i.e. NOT at origination (age 1) — this mirrors the sourced
+      // first-year-waiver pattern common across PH issuers (see DEFAULTS comment and
+      // docs/research/ph-card-annual-fees.md) and is the billing timing the task brief itself
+      // specifies. Population base is tot[v-1]*surv — the SAME vintage-level, churn-survived
+      // account count already computed above for `act`, but WITHOUT the further CURVES.act
+      // dampening: this is a stock fee billed on every account still on the books, not a
+      // usage fee scaled by transacting/billing activity. It deliberately does NOT exclude
+      // blocked/delinquent-but-not-charged-off accounts (real issuers bill open accounts
+      // regardless of delinquency status, since it's a stock fee, not a usage fee) — `surv`
+      // is churn survival only, so delinquent-but-open accounts of this vintage are still
+      // counted here. It also does not separately net out this vintage's charged-off share,
+      // because charge-off is tracked only in the portfolio-level account state machine
+      // (goodAcct/blkAcct below), not per-vintage — the same structural approximation the
+      // existing act/billed/lossP0 lines above already make. A genuine per-vintage
+      // good-standing count is a larger refactor, out of scope here.
+      if (P.annualFeeOn && (age === 12 || age === 24 || age === 36)) {
+        annFeeRev += tot[v - 1] * surv * P.annualFee;
+      }
     }
     // Time-varying loss multiplier. Unit loss scales LINEARLY with the multiplier (billing side is
     // independent of losses), so a target LEVEL can be hit exactly in one pass: mult = level / ul0.
@@ -653,6 +762,13 @@ function simulate(P, shocks) {
     const dqPrevTot = dq.reduce((a, b) => a + b, 0);
     const co = dq[5] * (1 - hzCt - hzEt);
     const cureF = dqPrevTot * hzCt, cureE = dqPrevTot * hzEt;
+    // ---- Cure re-route, cureToRevBal:false leg (Milestone 5b package a) ------------------
+    // See the DEFAULTS cureToRevBal comment for the full redefinition. At cureToRevBal:false
+    // cureE exits the model here as an IMMEDIATE charge-off straight into ncl below, with NO
+    // recovery lag (deliberately NOT routed through co/coHist, so it never earns a lagged
+    // P.rec recovery the way co does). At cureToRevBal:true this is 0 — cureE instead enters
+    // segBal[2] further below, as PERFORMING debt.
+    const cureEChargeOff = P.cureToRevBal ? 0 : cureE;
 
     // ---- Delinquency aging ----------------------------------------------------------------
     // No new P&L term is added here and nothing is double-counted: dqIn (statement- +
@@ -670,24 +786,6 @@ function simulate(P, shocks) {
     coHist.push(co);
     const recov = t > P.recLag ? coHist[t - 1 - P.recLag] * P.rec : 0;
 
-    // EMI — planned splits off the STATEMENT only, so it must use dqInStmt. Back in 3b's
-    // position (top of the EMI block, after the dq cascade) — F3 needs no reorder here.
-    const planned = (stmt - dqInStmt) * P.plannedEmi;
-    // cureToEmi (Milestone 5a): the EMI-conversion leg of cure. At cureToRevBal: false this
-    // is cureE, exactly as every milestone before 5a computed it. At cureToRevBal: true,
-    // cureE no longer converts to EMI (it returns to revBal instead — see the segBal[2]
-    // block below), so the EMI book reads 0 for it and emiOrig is driven by planned alone.
-    const cureToEmi = P.cureToRevBal ? 0 : cureE;
-    const emiOrig = (planned + cureToEmi) * (1 + P.convFee);
-    const dBlend = (planned + cureToEmi) > 0 ? (P.dPl * planned + P.dCu * cureToEmi) / (planned + cureToEmi) : P.dPl;
-    emiOrigHist.push(emiOrig); dBlendHist.push(dBlend); emiOrigNetHist.push(emiOrig * (1 - dBlend));
-    let emiInt = 0, emiPrin = 0;
-    for (let k = 1; k <= 6; k++) if (t - k >= 1) { emiInt += emiOrigNetHist[t - 1 - k] * bInt[k - 1]; emiPrin += emiOrigNetHist[t - 1 - k] * bPrin[k - 1]; }
-    let emiDef = 0;
-    if (t - 2 >= 1) emiDef += P.t3 * emiOrigHist[t - 3] * dBlendHist[t - 3];
-    if (t - 3 >= 1) emiDef += (1 - P.t3) * emiOrigHist[t - 4] * dBlendHist[t - 4];
-    emiOut = Math.max(0, emiOut + emiOrig - emiPrin - emiDef);
-
     // ---- Revolving balance (Milestone 3c: segmented payment behaviour) -------------------
     // Payment behaviour used to be two scalars (revolveRate/payRate) on a POOLED balance.
     // Real card payment behaviour is strongly bimodal, and a portfolio-level max() for the
@@ -699,9 +797,11 @@ function simulate(P, shocks) {
     //
     // segAcctIn/segBalIn/segAcctTot/w were hoisted above (see comment there); this block picks
     // up from the per-segment arithmetic. stmtResidual is the residual not going to
-    // delinquency or the EMI sub-book — computed once, reused here and for transactorAmt
-    // below (Milestone 3c also publishes it as its own output array).
-    const stmtResidual = stmt - dqInStmt - planned;
+    // delinquency — computed once, reused here and for transactorAmt below (Milestone 3c
+    // also publishes it as its own output array). Previously also excluded the EMI leg
+    // (`- planned`); EMI is deleted (Milestone 5b package a), so the whole non-delinquent
+    // statement now flows through the revolving segments.
+    const stmtResidual = stmt - dqInStmt;
     const segInt = [0, 0, 0], segCarr = [0, 0, 0], segOut = [0, 0, 0], segRepaid = [0, 0, 0], segPre = [0, 0, 0], segDq = [0, 0, 0];
     for (let s = 0; s < 3; s++) {
       segInt[s] = segBalIn[s] * P.apr;
@@ -726,21 +826,22 @@ function simulate(P, shocks) {
       segDq[s] = Math.min(segPre[s], Math.max(0, segDqRaw[s]));
       segBal[s] = segPre[s] - segDq[s];
     }
-    // ---- Cure re-route (Milestone 5a) ------------------------------------------------
-    // cureE (the hzE/EMI-hazard share of last month's closing dq[] buckets, computed
-    // above alongside cureF/co, BEFORE this month's dqIn even enters dq[]) leaves the
-    // dq[] cascade exactly once — via the (1-hzCt-hzEt) aging factor applied to every
-    // bucket when nd[] was built earlier in this loop, identically regardless of this
-    // flag. What changes is where it lands. At cureToRevBal: false it fed emiOrig above
-    // (cureToEmi = cureE) and is NOT added here, reproducing every prior milestone
-    // exactly. At cureToRevBal: true it is added HERE, once, directly into segBal[2]
-    // (the `minimum` segment, decision 2) as newly PERFORMING debt — not booked as cash
-    // received, not charged off, still owed and still earning interest starting next
-    // month via segBalIn's payMigrate carry-forward. It cannot also be in cureToEmi
-    // (zeroed above under this same flag), so it enters revBal exactly once and never
+    // ---- Cure re-route (Milestone 5a; EMI leg redefined Milestone 5b package a) ---------
+    // cureE (the hzE-hazard share of last month's closing dq[] buckets, computed above
+    // alongside cureF/co, BEFORE this month's dqIn even enters dq[]) leaves the dq[]
+    // cascade exactly once — via the (1-hzCt-hzEt) aging factor applied to every bucket
+    // when nd[] was built earlier in this loop, identically regardless of this flag. What
+    // changes is where it lands. At cureToRevBal: false it was historically fed into EMI
+    // (pre-5b); EMI is now deleted, so it instead becomes cureEChargeOff above (an
+    // immediate charge-off straight into ncl, computed right after cureE) and is NOT added
+    // here. At cureToRevBal: true it is added HERE, once, directly into segBal[2] (the
+    // `minimum` segment, decision 2) as newly PERFORMING debt — not booked as cash
+    // received, not charged off, still owed and still earning interest starting next month
+    // via segBalIn's payMigrate carry-forward. It cannot also be in cureEChargeOff (zeroed
+    // above under this same flag), so it enters revBal exactly once and never
     // simultaneously flows through the co -> ncl charge-off path (co is drawn only from
-    // dq[5]'s non-cure, non-EMI-resolution residual — see the co/cureF/cureE block above
-    // — so cureE was never part of co in the first place, flag or no flag).
+    // dq[5]'s non-cure residual — see the co/cureF/cureE block above — so cureE was never
+    // part of co in the first place, flag or no flag).
     if (P.cureToRevBal) segBal[2] += cureE;
     const intBilled = segInt[0] + segInt[1] + segInt[2];
     const carried = segCarr[0] + segCarr[1] + segCarr[2];
@@ -756,12 +857,11 @@ function simulate(P, shocks) {
     const payRateEff = outstanding > 0 ? repaid / outstanding : 0;
 
     // revenue
-    // revConv (Milestone 5a): a conversion fee on volume that ACTUALLY converts to EMI —
-    // uses the same cureToEmi leg emiOrig/dBlend use above, not cureE unconditionally, so
-    // no fee is booked on money that instead returns to revBal under cureToRevBal: true.
-    const revConv = (planned + cureToEmi) * P.convFee;
+    // revConv (the EMI conversion-fee revenue) is REMOVED (Milestone 5b package a) along
+    // with EMI itself — there is no volume left converting to EMI to charge a fee on. This
+    // is a genuine revenue loss versus the pre-5b engine; reported, not offset.
     const revIchg = billed * ((1 - P.intlShare) * P.ichgDom + P.intlShare * P.ichgIntl);
-    const revTot = revConv + revIchg + emiInt + penColl + revInt;
+    const revTot = revIchg + penColl + revInt;
 
     // ---- Rewards (Milestone 3d) — earn-rate accrual against spend ------------------------
     // eligibleSpend reuses `billed` DIRECTLY — the exact same spend base revIchg above is
@@ -776,9 +876,10 @@ function simulate(P, shocks) {
     // ---- Float / funding (Milestone 3b) --------------------------------------------------
     // floatA previously funded the WHOLE statement (stmt * floatm) for a flat floatm months,
     // overlapping with revBal once 3a added it as its own persistent, compounding funded
-    // stock. Now floatA funds ONLY the transactor leg (the residual not going to dq/EMI/
-    // revolve) — the revolver leg's funding need lives in revBal instead, so it is not
-    // double-counted. graceDays (new, Milestone 3b) is the structural basis: transactors are
+    // stock. Now floatA funds ONLY the transactor leg (the residual not going to dq/revolve
+    // — EMI no longer exists as a third destination, Milestone 5b package a) — the
+    // revolver leg's funding need lives in revBal instead, so it is not double-counted.
+    // graceDays (new, Milestone 3b) is the structural basis: transactors are
     // funded across the statement's grace window, graceDays/30 months (30-day-month
     // convention, consistent with this engine's monthly granularity). floatm is NOT dropped —
     // it is kept as a buffer multiplier on top of the grace window (settlement slack, early/
@@ -791,9 +892,12 @@ function simulate(P, shocks) {
     // unreachable from the cockpit UI and realistic demand paths.
     const floatA = transactorAmt * (P.graceDays / 30) * P.floatm;
     const dqTot = dq.reduce((a, b) => a + b, 0);
-    const assets = floatA + dqTot + emiOut + revBal;
+    const assets = floatA + dqTot + revBal;
     const cof = assets * P.buf * P.cof / 12;
-    const ncl = co - recov + emiDef;
+    // ncl: emiDef (EMI-book defaults) is GONE (Milestone 5b package a); cureEChargeOff (the
+    // cureToRevBal:false redefinition, see the DEFAULTS comment) replaces it as the only
+    // term besides co - recov, and is 0 under the live default (cureToRevBal:true).
+    const ncl = co - recov + cureEChargeOff;
     const fraud = (billed - billedOm) * P.fraudOwn + billedOm * P.fraudOm;
     const cac = own[t - 1] * P.cacOwn + om[t - 1] * cacOm;
     const bureauC = own[t - 1] * bureauPerOwn * P.bureau + om[t - 1] * bureauPerOm * P.bureau;
@@ -807,14 +911,22 @@ function simulate(P, shocks) {
     // rwd (Milestone 3d) is a cost line, symmetric with fraud — same-month cash and
     // statutory recognition (decision 2), so it is subtracted identically in both pretax
     // and ptS below with no separate ecl/prov treatment.
-    const pretax = revTot - grt - cof - ncl - fraud - opex - rwd;
+    // annFeeRev (Milestone 7) is a revenue line, added the SAME way rwd is subtracted —
+    // same-month cash recognition in both pretax and ptS, no ECL/provisioning wrinkle (it is
+    // billed and collected in the same month it is charged, with no delinquency modelled on
+    // the fee itself). It is deliberately kept OUT of revTot (and therefore out of the grt
+    // gross-receipts-tax base) — mirroring how rwd sits outside revTot rather than being
+    // netted into it — a simplification, not a claim that annual fees are legally GRT-exempt
+    // in reality; flagged as a judgment call in the Milestone 7 handoff.
+    const pretax = revTot - grt - cof - ncl - fraud - opex - rwd + annFeeRev;
     const ni = pretax - Math.max(pretax, 0) * P.cit;
     // eclRev (Milestone 3b, PLACEHOLDER coverage rate): revBal at this point is the
     // PERFORMING balance — the delinquent share already exited into dq[] above (see revDq)
     // and is covered by eclDQ instead, so this is not double-provisioning the same peso.
-    const ecl = dq.reduce((a, b, k) => a + b * P.eclDQ[k], 0) + emiOut * P.eclEmi + floatA * P.eclFloat + revBal * P.eclRev;
+    // The emiOut * P.eclEmi term is GONE (Milestone 5b package a) — no emiOut asset remains.
+    const ecl = dq.reduce((a, b, k) => a + b * P.eclDQ[k], 0) + floatA * P.eclFloat + revBal * P.eclRev;
     const prov = ncl + ecl - eclPrev; eclPrev = ecl;
-    const ptS = revTot - grt - cof - prov - fraud - opex - rwd;
+    const ptS = revTot - grt - cof - prov - fraud - opex - rwd + annFeeRev;
     const niStat = ptS - Math.max(ptS, 0) * P.cit;
 
     const i = t - 1;
@@ -832,12 +944,20 @@ function simulate(P, shocks) {
     const inflowAcct = transactingPre * pdqAcct;             // accounts that miss payment this month -> blocked
     const blkPrev = blkAcct.reduce((a, b) => a + b, 0);
     const curesAcct = blkPrev * hzCt;                        // blocked -> good standing (cured)
-    const emiResAcct = blkPrev * hzEt;                       // blocked -> good standing (resolved via EMI)
-    const coAcct = blkAcct[5] * (1 - hzCt - hzEt);           // final bucket residual -> charge-off (exit)
+    // cureEAcct (renamed from emiResAcct — Milestone 5b package a; EMI is gone, this is no
+    // longer "resolved via EMI"): the hzE-hazard blocked accounts, the SAME population whose
+    // money leg is cureE/cureEChargeOff above. Under cureToRevBal:true it still returns to
+    // good standing (added into goodAcct below, routed into segAcct[2] further down — money/
+    // account symmetry with segBal[2] += cureE). Under cureToRevBal:false it now exits via
+    // charge-off instead (coAcct below), mirroring cureEChargeOff on the money side, and is
+    // NOT added to goodAcct.
+    const cureEAcct = blkPrev * hzEt;
+    const coAcctDq = blkAcct[5] * (1 - hzCt - hzEt);          // final bucket residual -> charge-off (exit)
+    const coAcct = coAcctDq + (P.cureToRevBal ? 0 : cureEAcct);   // + cureEAcct charge-off under the false redefinition
     for (let k = 5; k >= 1; k--) blkAcct[k] = blkAcct[k - 1] * (1 - hzCt - hzEt);
     blkAcct[0] = inflowAcct;
     const churnOutAcct = t > P.churnStart ? goodAcct * churn : 0;   // churn on good-standing only, not blocked
-    goodAcct = Math.max(0, goodAcct + tot[i] - churnOutAcct - inflowAcct + curesAcct + emiResAcct);
+    goodAcct = Math.max(0, goodAcct + tot[i] - churnOutAcct - inflowAcct + curesAcct + (P.cureToRevBal ? cureEAcct : 0));
     churnedCum += churnOutAcct; chargedOffCum += coAcct;
     const blocked = blkAcct.reduce((a, b) => a + b, 0);
     const netActive = goodAcct * actShare;                   // net active = transacting good-standing users
@@ -852,23 +972,23 @@ function simulate(P, shocks) {
     // Math.max(0, ...) clamp binding; that is a real event worth failing on, not something to
     // paper over. Do NOT renormalize segAcct to goodAcct, and do NOT add a per-segment
     // Math.max(0, ...) clamp — it would silently break the partition.
-    // ---- Cure re-route, account side (Milestone 5a) -----------------------------------
+    // ---- Cure re-route, account side (Milestone 5a; redefined Milestone 5b package a) ----
     // curesAcct (hzC-hazard blocked accounts, unaffected by this flag — cureF's treatment
     // is unchanged) is still allocated proportionally to the opening performing mix, same
-    // as every milestone before 5a. emiResAcct (hzE-hazard blocked accounts — the SAME
+    // as every milestone before 5a. cureEAcct (hzE-hazard blocked accounts — the SAME
     // population whose money, cureE, now returns to revBal) is routed specifically into
     // segAcct[2] (`minimum`) when cureToRevBal is true, in step with segBal[2] += cureE
     // above (decision 3, money/account symmetry) — rather than pro-rata across all three
-    // segments. goodAcct's own increment (further above) is UNCHANGED by this flag: the
-    // total count of accounts returning to good standing is the same either way, only
-    // which SEGMENT they land in differs. Summed over s, curesAllocated == curesAcct +
-    // emiResAcct in both branches, so sum(segAcct) == goodAcct keeps holding structurally
-    // regardless of the flag (audit.js TEST 12's structural guard).
+    // segments. Under cureToRevBal:false (Milestone 5b redefinition), cureEAcct does NOT
+    // return to good standing at all (it charged off above, into coAcct) — so it is NOT
+    // allocated into segAcct here either, keeping sum(segAcct) == goodAcct structurally true
+    // in both branches (audit.js TEST 12's structural guard): the true branch adds cureEAcct
+    // to both goodAcct and segAcct[2]; the false branch adds it to neither.
     for (let s = 0; s < 3; s++) {
       const segShare = segAcctTot > 0 ? segAcctIn[s] / segAcctTot : P.paySegMix0[s];
       const curesAllocated = P.cureToRevBal
-        ? curesAcct * segShare + (s === 2 ? emiResAcct : 0)
-        : (curesAcct + emiResAcct) * segShare;
+        ? curesAcct * segShare + (s === 2 ? cureEAcct : 0)
+        : curesAcct * segShare;
       segAcct[s] = segAcctIn[s] + tot[i] * P.paySegMix0[s]
                  - churnOutAcct * segShare - inflowAcct * segShare
                  + curesAllocated;
@@ -888,14 +1008,13 @@ function simulate(P, shocks) {
     out.stmt[i] = stmt; out.lossP[i] = lossP; out.dqIn[i] = dqIn; out.dqTot[i] = dqTot;
     out.co[i] = co; out.recov[i] = recov; out.cureF[i] = cureF; out.cureE[i] = cureE;
     out.penPool[i] = penPool; out.penColl[i] = penColl;
-    out.emiOrig[i] = emiOrig; out.emiInt[i] = emiInt; out.emiPrin[i] = emiPrin; out.emiDef[i] = emiDef; out.emiOut[i] = emiOut;
     out.floatA[i] = floatA; out.assets[i] = assets;
-    out.revConv[i] = revConv; out.revIchg[i] = revIchg; out.revInt[i] = revInt; out.revTot[i] = revTot;
+    out.revIchg[i] = revIchg; out.revInt[i] = revInt; out.revTot[i] = revTot;
     out.revBal[i] = revBal; out.revRepaid[i] = revRepaid; out.revCarried[i] = revCarried; out.revDq[i] = revDq;
     out.segAcctFull[i] = segAcct[0]; out.segAcctPart[i] = segAcct[1]; out.segAcctMin[i] = segAcct[2];
     out.segBalFull[i] = segBal[0]; out.segBalPart[i] = segBal[1]; out.segBalMin[i] = segBal[2];
     out.revolveRateEff[i] = revolveRateEff; out.payRateEff[i] = payRateEff; out.stmtResidual[i] = stmtResidual;
-    out.grt[i] = grt; out.cof[i] = cof; out.ncl[i] = ncl; out.fraud[i] = fraud; out.rwd[i] = rwd;
+    out.grt[i] = grt; out.cof[i] = cof; out.ncl[i] = ncl; out.fraud[i] = fraud; out.rwd[i] = rwd; out.annFeeRev[i] = annFeeRev;
     out.cac[i] = cac; out.bureauC[i] = bureauC; out.kycC[i] = kycC; out.svcC[i] = svcC; out.txnC[i] = txnC;
     out.collC[i] = collC; out.payC[i] = payC; out.fixC[i] = fixC; out.schemeC[i] = schemeC; out.opex[i] = opex;
     out.pretax[i] = pretax; out.ni[i] = ni; out.cum[i] = (i ? out.cum[i - 1] : 0) + ni;
@@ -904,10 +1023,11 @@ function simulate(P, shocks) {
     out.unitLoss[i] = billed > 0 ? lossP / billed : 0;
     // cross-sell-ready: accounts aged >=6, weighted by full-pay share of statements.
     // Uses dqInStmt (Milestone 3b), not the combined dqIn — this is "share of THIS
-    // statement", same reason as `planned`/`carried` above. Definition otherwise unchanged
-    // (Milestone 6 scope); see CLAUDE.md Milestone 3b state for the recorded broadening
-    // decision.
-    fullpayShareByCohort[t - 1] = stmt > 0 ? (stmt - dqInStmt - planned) / stmt : 0;
+    // statement", same reason as `carried` above. Definition otherwise unchanged (Milestone
+    // 6 scope); see CLAUDE.md Milestone 3b state for the recorded broadening decision.
+    // Previously also subtracted `planned` (the EMI leg); EMI is deleted (Milestone 5b
+    // package a), so this reduces to stmtResidual / stmt exactly.
+    fullpayShareByCohort[t - 1] = stmt > 0 ? stmtResidual / stmt : 0;
     let prof = 0;
     for (let v = 1; v <= t - 6; v++) prof += tot[v - 1] * Math.pow(1 - churn, Math.max(0, t - v + 1 - P.churnStart)) * fullpayShareByCohort[v - 1];
     out.profiles[i] = prof;
@@ -955,23 +1075,24 @@ const el = id=>document.getElementById(id);
 const SCHEMA = [
  ["Pricing", [
   ["ichgDom","Domestic interchange (issuer share)",0,0.03,0.00025,"%","Scheme interchange earned on domestic spend, the primary revenue engine post-Milestone-2. PLACEHOLDER pending scheme calibration — base 1.75%."],
+  ["ichgIntl","International interchange (issuer share)",0,0.025,0.00025,"%","Scheme interchange earned on cross-border/foreign-currency spend. Base 1.20% — typically lower than domestic under scheme rules. PLACEHOLDER pending scheme calibration."],
+  ["intlShare","Share of spend that is international",0,0.25,0.005,"%","Fraction of total billed volume that is cross-border spend and earns ichgIntl instead of ichgDom. Base 6%."],
+  ["schemeBps","Scheme assessment fee (bps of spend)",0,0.005,0.0001,"%","Visa/Mastercard per-transaction assessment fee, charged as a share of spend. Base 0.13%. A cost, not revenue — feeds schemeC alongside schemeTxnFee."],
+  ["schemeTxnFee","Scheme fixed fee per transaction (₱)",0,5,0.1,"n","Visa/Mastercard flat switching fee per transaction, independent of spend size. Base ₱1.50."],
+  ["apr","Revolving APR (annual, on unpaid balance)",0,0.03,0.001,"%","Interest charged on the unpaid statement balance customers carry. Hard-capped at aprCap below (BSP Circular 1165, 19-Jan-2023: 3%/month, 36%/year) — this slider's max is fixed to that ceiling and cannot be raised above it in this cockpit."],
+  ["rwdEarnRate","Rewards cost rate (share of eligible spend)",0,0.03,0.001,"%","Effective cost of rewards points/cashback as a fraction of eligible billed spend. Ships at 0 by explicit decision — see the Research tab: redemption value (peso per point) was not sourced for any PH issuer after two research passes, so any non-zero default here would be a fabricated cost. Move this slider only to explore hypothetical scenarios, not as a calibrated estimate."],
+  ["rwdEligibleShare","Rewards-eligible share of spend",0,1,0.05,"%","Share of billed spend that actually earns rewards (real programs exclude quasi-cash, government payments, utilities, etc.). Base 100% = no exclusions modelled yet, a conservative (cost-overstating) placeholder — see the Research tab for the sourcing gap on real exclusion lists."],
   ["floatm","Float months funded",0.8,1.6,0.05,"x","Average months of statement balance the bank funds before repayment. Drives the float portion of funded assets = statement × this."]]],
- ["EMI conversion", [
-  ["emiRate","EMI rate / month (reducing)",0.01,0.05,0.0025,"%","Monthly interest on the declining balance when a customer terms-out their statement into 3- or 6-month installments. Base 3%."],
-  ["convFee","Conversion fee (financed)",0,0.1,0.005,"%","One-off fee on conversion, added to EMI principal (financed, not paid upfront) so it also earns interest. Base 5%."],
-  ["t3","3-month tenor share",0,1,0.05,"%","Split of conversions taking 3-month vs 6-month terms. 6-month share = 1 − this. Affects interest earned and default timing."],
-  ["plannedEmi","Planned-EMI share of good statements",0,0.3,0.01,"%","Share of non-delinquent statement volume the customer proactively splits into EMIs ('bill too big') at statement time."],
-  ["dPl","Default rate — planned EMIs",0,0.2,0.005,"%","Fraction of planned-EMI principal eventually lost. Lower than cure-path — these are healthier customers choosing to split."],
-  ["dCu","Default rate — cure-path EMIs",0,0.4,0.005,"%","Fraction lost on EMIs originated as a collections cure. Adversely selected (these customers already missed a payment), so 2–3× planned."]]],
  ["Credit loss dial", [
   ["ulOwn","Unit loss — own base",0.005,0.05,0.001,"%","Share of own-base billed volume ultimately charged off (the CEO's loss definition). Lower — these are the bank's known deposit customers."],
   ["ulOpen","Unit loss — open market",0.01,0.08,0.001,"%","Same for paid-acquisition customers. Higher — thinner files, adverse selection. Blended book loss drifts toward this as open market scales."],
   ["lossMult","Loss multiplier (stress)",0.5,3,0.05,"x","Scales both unit-loss dials together. 1.0 = plan; 1.75 = credit-stress scenario; 3.0 = severe. Multiplies every cohort and month."]]],
  ["Delinquency resolution", [
-  ["phiC","Terminal share curing (full pay)",0.1,0.7,0.01,"%","Of every peso that goes delinquent, the fraction that eventually cures via full payment. The three terminal shares (this + EMI + charge-off) sum to 1."],
-  ["phiE","Terminal share curing via EMI",0,0.4,0.01,"%","Fraction of delinquent balance rescued by converting to an installment plan — the main collections pressure-valve."],
+  ["phiC","Terminal share curing (full pay)",0.1,0.7,0.01,"%","Of every peso that goes delinquent, the fraction that eventually cures via full payment (cureF). The three terminal shares (this + the hzE-hazard cure share + charge-off) sum to 1."],
+  ["phiE","Terminal share curing via return-to-revolving",0,0.4,0.01,"%","Fraction of delinquent balance rescued and returned to the revolving book as performing debt (cureE) — the main collections pressure-valve. Prior to Milestone 5b this converted to an EMI instalment loan instead; EMI has been removed."],
   ["hzC","Monthly cure hazard",0.05,0.5,0.01,"%","Probability per month that a delinquent account cures. Higher = faster resolution, less time accruing in the aging buckets."],
-  ["hzE","Monthly EMI-conversion hazard",0,0.3,0.01,"%","Probability per month a delinquent account is converted to EMI rather than curing or aging further."],
+  ["hzE","Monthly return-to-revolving hazard",0,0.3,0.01,"%","Probability per month a delinquent account cures via the cureE path (returns to revBal as performing debt, or — under cureToRevBal:false — charges off immediately) rather than curing via cureF or aging further."],
+  ["dCu","Cure-path re-entry default rate",0,0.4,0.005,"%","Feeds the delinquency denominator (dqDenom) alongside phiC/phiE — NOT EMI-specific (EMI has been removed). Adversely selected relative to a fresh statement (these customers already missed a payment)."],
   ["rec","Recovery rate on charge-offs",0,0.3,0.01,"%","Cents-on-the-peso eventually recovered on written-off accounts, arriving after the recovery lag. Digital unsecured deep-market ≈ 8%."]]],
  ["Funnel — own base (the bank's existing customers)", [
   ["baseOwn","Total available base",1e6,6e6,1e5,"n","the bank's reachable existing-customer base fed into the credit funnel. Illustrative 4,000,000. Lifetime activated pool = base × the five stage rates below."],
@@ -1003,9 +1124,9 @@ const SCHEMA = [
   ["limElig","CLI eligibility share",0,1,0.05,"%","Share of customers eligible for the increase each review (on-time payers). Average limit = elig × laddered + (1−elig) × starting."],
   ["limCap","Maximum limit (₱)",5000,100000,1000,"n","Hard ceiling on any line. Base ₱20,000 — binds for eligible customers from ~M21, plateauing the book's average limit."]]],
  ["Variable & direct costs", [
-  ["cof","Cost of funds (annual)",0.03,0.12,0.0025,"%","Annual funding rate on receivables (float + delinquent + EMI book), ÷12 monthly, × liquidity buffer. the bank ≈ 7%."],
+  ["cof","Cost of funds (annual)",0.03,0.12,0.0025,"%","Annual funding rate on receivables (float + delinquent + revolving book), ÷12 monthly, × liquidity buffer. the bank ≈ 7%."],
   ["svc","Servicing / active / month (₱)",0,80,1,"n","Per-active-account cost of running the line each month (platform, support, statementing)."],
-  ["txnCost","Cost per transaction (₱)",0,10,0.5,"n","Switch/processing cost per QRPh transaction. Monthly cost = actives × transactions-each × this."],
+  ["txnCost","Cost per transaction (₱)",0,10,0.5,"n","Scheme (Visa/Mastercard) network/switching cost per card transaction. Monthly cost = actives × transactions-each × this."],
   ["txnPer","Transactions / active / month",1,10,0.5,"n","Average transactions per active customer per month — the multiplier on cost per transaction."],
   ["collRate","Collections % of delinquent",0,0.1,0.0025,"%","Collections cost as a share of the delinquent balance each month (agency/in-house blended)."],
   ["instapay","Payment processing / open-mkt active (₱)",0,30,1,"n","Repayment cost per open-market active — they pay via InstaPay/OTC. Own-base repay by auto-debit at ~zero (structural advantage)."],
@@ -1018,7 +1139,7 @@ const SCHEMA = [
   ["fixRamp","Ramp months",6,36,1,"n","Months over which fixed opex grows from the launch to the scale level."]]],
  ["Cross-sell (premium conversion)", [
   ["premConv","Premium card conversion rate",0,0.4,0.01,"%","Share of cross-sell-ready leads (12+ months proven repayment) that eventually convert to a premium credit card. Base 12% — conservative for a warm, pre-qualified, behaviour-scored base vs ~2-4% cold-market card conversion."],
-  ["premLTV","Premium cardholder lifetime value (₱)",5000,80000,1000,"n","Market-linked. Built from BSP FY2025 data: ~₱80k avg card receivable, up to 24%/yr interest (BSP cap 2%/mo), premium annual fees ₱4-6k, and interchange on ₱250-400k annual spend -> ~₱8-14k annual contribution over ~5 yrs, discounted. Editable."],
+  ["premLTV","Premium cardholder lifetime value (₱)",5000,80000,1000,"n","Market-linked. Built from BSP FY2025 data: ~₱80k avg card receivable, up to 36%/yr interest (BSP cap 3%/mo), premium annual fees ₱4-6k, and interchange on ₱250-400k annual spend -> ~₱8-14k annual contribution over ~5 yrs, discounted. Editable."],
   ["premCACavoided","Acquisition cost avoided per convert (₱)",0,10000,250,"n","What the bank would otherwise pay to acquire a qualified premium prospect in the open market (~₱2-5k incl. incentives). Here these leads are generated as a byproduct — this is pure avoided cost."],
   ["premDiscount","Discount rate on cross-sell value (annual)",0,0.3,0.01,"%","Applied because conversions and their value accrue in the future, beyond the 36-month window. Higher discount = more conservative present value."]]],
  ["Taxes", [
@@ -1027,10 +1148,10 @@ const SCHEMA = [
 ];
 
 const SCENARIOS = {
- "Base":{lossMult:1,demand:1,cpi:45},
- "Upside":{lossMult:0.8,demand:1.15,cpi:40},
- "Adverse":{lossMult:1.3,demand:0.9,cpi:52},
- "Demand stress":{lossMult:1,demand:0.5,cpi:59},
+ "Base":{lossMult:1,demand:1},
+ "Upside":{lossMult:0.8,demand:1.15},
+ "Adverse":{lossMult:1.3,demand:0.9},
+ "Demand stress":{lossMult:1,demand:0.5},
  "Credit stress":{lossMult:4.0,demand:1}};
 let curScen = "Base";
 
@@ -1058,10 +1179,10 @@ function syncPair(k){ document.querySelectorAll(`[data-k="${k}"]`).forEach(i=>{ 
 function buildScen(){
   const s = el("scen");
   s.innerHTML = Object.keys(SCENARIOS).map(n=>`<button data-s="${n}" class="${n===curScen?'on':''}">${n}</button>`).join("");
-  s.querySelectorAll("button").forEach(b=>b.onclick=()=>{ curScen=b.dataset.s; Object.assign(P,SCENARIOS[curScen]); ["lossMult","demand","cpi"].forEach(syncPair); buildScen(); recompute(); });
+  s.querySelectorAll("button").forEach(b=>b.onclick=()=>{ curScen=b.dataset.s; Object.assign(P,SCENARIOS[curScen]); ["lossMult","demand"].forEach(syncPair); buildScen(); recompute(); });
 }
 
-const TABS=[["start","Start here"],["inputs","Inputs"],["dash","Dashboard"],["funnel","Funnel"],["ue","Unit economics"],["pnl","P&L"],["xsell","Cross-sell"],["mc","Monte Carlo"],["shock","Timed shock"]];
+const TABS=[["start","Start here"],["inputs","Inputs"],["dash","Dashboard"],["funnel","Funnel"],["ue","Unit economics"],["pnl","P&L"],["xsell","Cross-sell"],["research","Research"],["mc","Monte Carlo"],["shock","Timed shock"]];
 let curTab="start";
 function buildNav(){
   el("nav").innerHTML = TABS.map(([id,l])=>`<button data-t="${id}" class="${id===curTab?'on':''}">${l}</button>`).join("");
@@ -1277,7 +1398,7 @@ function funnelRamp(){
 function ueRows(m){
   const i=m-1, B=R.billed[i]/100;
   if(B<=0) return null;
-  const rev=[["EMI interest",R.emiInt[i]],["Conversion fees",R.revConv[i]],["Penalties collected",R.penColl[i]],["Interchange income",R.revIchg[i]],["Interest income",R.revInt[i]]];
+  const rev=[["Penalties collected",R.penColl[i]],["Interchange income",R.revIchg[i]],["Interest income",R.revInt[i]]];
   const cost=[["Gross receipts tax",R.grt[i]],["Cost of funds",R.cof[i]],["Net credit losses",R.ncl[i]],["Fraud losses",R.fraud[i]],["Collections",R.collC[i]],["Servicing",R.svcC[i]],["Transaction costs",R.txnC[i]],["Scheme fees",R.schemeC[i]],["Payment processing",R.payC[i]],["Customer acquisition",R.cac[i]],["Credit bureau",R.bureauC[i]],["Onboarding & KYC",R.kycC[i]]];
   return {B,rev:rev.map(([l,v])=>[l,v/B]),cost:cost.map(([l,v])=>[l,v/B]),fixed:R.fixC[i]/B};
 }
@@ -1315,13 +1436,11 @@ function ue(){
 let pnlMode="val", pnlWY=2;
 const PNL_SUMS={_dcost:["grt","cof","ncl","fraud"]};
 const PNL_ROWS=[
-   ["REVENUE",null],["EMI interest income","emiInt"],["Conversion fee income","revConv"],["Penalty income (collected)","penColl"],["Interchange income","revIchg"],["Interest income","revInt"],["Total revenue","revTot","total"],
+   ["REVENUE",null],["Penalty income (collected)","penColl"],["Interchange income","revIchg"],["Interest income","revInt"],["Total revenue","revTot","total"],
    ["DIRECT COSTS",null],["Gross receipts tax","grt"],["Cost of funds","cof"],["Net credit losses (cash)","ncl"],["Fraud losses","fraud"],["Total direct costs","_dcost","total"],
    ["OPERATING COSTS",null],["Customer acquisition (CAC)","cac"],["Credit bureau (TransUnion)","bureauC"],["Onboarding & KYC","kycC"],["Servicing","svcC"],["Transaction costs","txnC"],["Collections","collC"],["Scheme fees","schemeC"],["Payment processing","payC"],["Fixed opex (memo)","fixC","mut"],["Total operating costs","opex","total"],
    ["RESULT",null],["Pre-tax income","pretax"],["Net income — management","ni","total"],["Provision expense (PFRS 9)","prov"],["Net income — statutory","niStat","total"],["Cumulative NI — management","cum","total"],["Cumulative NI — statutory","cumStat","total"]];
 const PNL_DESC={
-  emiInt:"Interest when big statements are split into instalments",
-  revConv:"One-off fee to convert a balance into EMI",
   penColl:"Late-payment penalties actually collected from delinquents",
   revIchg:"Scheme interchange earned on customer card spend",
   revInt:"Monthly interest on balances customers carry",
@@ -1537,7 +1656,7 @@ function narrateMC(){
    `The deepest funding hole before profits fill it back is about <b>${peso(medDD)}</b> in the typical case and as much as <b>${peso(worstDD)}</b> in the worst 1-in-20. `+
    `Credit losses settle around <b>${medLoss.toFixed(1)}%</b> of billed volume in the median future and reach <b>${p95Loss.toFixed(1)}%</b> in the worst 1-in-20 — `+
    (p95Loss>4 ? `so there is real risk of breaching the 4% loss ceiling.` : `comfortably inside the 4% loss ceiling.`)+
-   ` <span style="color:#6B7A74">Remember: this explores luck <em>around</em> the ${curScen} plan. Whether the plan itself is right — especially whether customers will transact at the 8% fee — is what the scenario buttons test.</span>`;
+   ` <span style="color:#6B7A74">Remember: this explores luck <em>around</em> the ${curScen} plan. Whether the plan itself is right — especially whether customers will spend enough on the card and revolve balances at the assumed rate — is what the scenario buttons test.</span>`;
 }
 
 function xsell(){
@@ -1612,14 +1731,19 @@ function xsell(){
       <tr><th class="l">Component (per year)</th><th>₱ / yr</th><th class="l">Market basis</th></tr>
       <tr><td class="l">Annual fee (net of waivers)</td><td>${fmt(annFee)}</td><td class="l">PH premium/gold card annual fees run ₱4,000–6,000+ (range ₱1,550 up to ₱30,000).</td></tr>
       <tr><td class="l">Interchange on spend</td><td>${fmt(interchange)}</td><td class="l">~₱250–400k annual premium-cardholder spend × ~1.5% issuer share.</td></tr>
-      <tr><td class="l">Net interest margin on revolving</td><td>${fmt(intMargin)}</td><td class="l">Share of ~₱80k avg receivable (BSP, Jun-2025) at up to 24%/yr (BSP cap 2%/mo) less ~7% funding.</td></tr>
+      <tr><td class="l">Net interest margin on revolving</td><td>${fmt(intMargin)}</td><td class="l">Share of ~₱80k avg receivable (BSP, Jun-2025) at up to 36%/yr (BSP cap 3%/mo) less ~7% funding.</td></tr>
       <tr class="total"><td class="l">Annual contribution</td><td>${fmt(annualContrib)}</td><td class="l"></td></tr>
       <tr><td class="l">× discounted annuity factor (${life} yrs @ ${(100*disc).toFixed(0)}%)</td><td>${annuityFactor.toFixed(2)}×</td><td class="l"></td></tr>
       <tr class="total"><td class="l">Implied lifetime value (raw build)</td><td>${fmt(impliedLTV)}</td><td class="l">The ₱${fmt(ltv)} default is set deliberately below this, as a conservative haircut on uncertain conversion-era spend and retention. Slider overrides.</td></tr>
     </table>
-    <p style="margin:8px 0 0;color:#6B7A74">Separately, each convert avoids ₱${fmt(avoided)} of cold acquisition cost the bank would otherwise pay (~₱2,000–5,000 incl. incentives for a qualified prospect). Sources: BSP credit-card receivables data (Jun-2025: ₱1.04tn, up from ₱791bn); BSP interest-rate cap (2%/mo); published PH premium card annual fees. Figures are illustrative and fully editable.</p>
+    <p style="margin:8px 0 0;color:#6B7A74">Separately, each convert avoids ₱${fmt(avoided)} of cold acquisition cost the bank would otherwise pay (~₱2,000–5,000 incl. incentives for a qualified prospect). Sources: BSP credit-card receivables data (Jun-2025: ₱1.04tn, up from ₱791bn); BSP interest-rate cap (3%/mo, BSP Circular 1165); published PH premium card annual fees. Figures are illustrative and fully editable.</p>
   </div>`;
   el("xsLtvBasis").innerHTML=bh;
+}
+function research(){
+  const rwd=el("rschRwd"); if(rwd) rwd.textContent="rwdEarnRate";
+  const live=el("rschLive");
+  if(live) live.innerHTML=`Live model readout — current inputs: <span class="mono">rwdEarnRate = ${(100*P.rwdEarnRate).toFixed(2)}%</span> of eligible spend, <span class="mono">rwdEligibleShare = ${(100*P.rwdEligibleShare).toFixed(0)}%</span> of billed volume. Both are on the Inputs tab, Pricing section. At the current rwdEarnRate, rewards cost this month is <b>₱${fmt((R.rwd&&R.rwd[35])||0)}</b> at M36 — zero unless you deliberately move the slider away from its shipped default.`;
 }
 // ===================== TIMED SHOCK TAB =====================
 const SHK_PRESETS={
@@ -1751,7 +1875,7 @@ function shockTab(){
 function recompute(){
   R = simulate(P);
   mcRuns=null; el("mcVerdict").textContent="Inputs changed — press run to re-simulate.";
-  verdict(); dash(); funnel(); ue(); pnl(); xsell(); shockTab();
+  verdict(); dash(); funnel(); ue(); pnl(); xsell(); research(); shockTab();
 }
 el("ueMonth")?.addEventListener("change",ue);
 function startPage(){
@@ -1759,14 +1883,15 @@ function startPage(){
    ["Inputs","Every editable assumption in one place, grouped by theme (pricing, funnel, costs, cross-sell). Each has a short note explaining it. Change anything here and the whole cockpit updates."],
    ["Dashboard","The headline picture: cumulative income on three bases (operating, cash, statutory) with breakeven markers, plus monthly revenue vs cost. Start here after Inputs."],
    ["Funnel","How customers are acquired — the six-stage funnel for both channels (own base and open market), the activation ramp, and the net-active user base after churn and delinquency."],
-   ["Unit economics","The per-\u20b1100-billed ledger: every revenue and cost line, the contribution margin, and the credit-loss buffer. This is where the '8% fee absorbs a lot of loss' story is proven."],
+   ["Unit economics","The per-\u20b1100-billed ledger: every revenue and cost line, the contribution margin, and the credit-loss buffer. This is where the 'interchange and revolving interest absorb a lot of loss' story is proven."],
    ["P&L","The full itemised profit &amp; loss, monthly and by year, on both management (cash) and statutory (PFRS 9) bases."],
    ["Cross-sell","The strategic prize: leads with clean payment history, how many convert to premium products, and the market-linked value of that pipeline — shown separately from the product's own P&L."],
+   ["Research","What's actually been sourced from the Philippine card market \u2014 earn rates, cashback headlines, expiry rules \u2014 and, just as importantly, the redemption-value gap that keeps rwdEarnRate at zero."],
    ["Monte Carlo","500 randomised futures showing the range of outcomes, not just the central case. Press \u2018Run\u2019 and read the probability of breaking even within 24 months."]];
   el("startTabs").innerHTML=tabs.map(([n,d])=>`<div style="padding:5px 0;border-bottom:1px solid var(--hair)"><b>${n}.</b> ${d}</div>`).join("");
   const sens=[
-   ["Demand (usage per customer)","bad","The single biggest risk. Halving it never breaks even; it also has no offsetting benefit. Everything hinges on willingness to pay the 8% fee."],
-   ["Processing fee %","warn","The revenue engine. Small changes move breakeven sharply — but raising it may itself suppress demand, so the two must be considered together."],
+   ["Demand (usage per customer)","bad","The single biggest risk. Halving it never breaks even; it also has no offsetting benefit. Everything hinges on customers actually spending on the card."],
+   ["Domestic &amp; international interchange","warn","The primary revenue engine on every transaction. Small changes move breakeven sharply — set by scheme rules, not the bank."],
    ["Credit-check pass rates","warn","Tighter approval means a smaller, cleaner book but higher bureau cost per funded customer. Trades scale and cost against credit quality."],
    ["Unit loss / loss multiplier","ok","Matters, but the product is resilient here — it takes a large, sustained loss increase to threaten viability."],
    ["Open-market size &amp; ramp","warn","Governs how fast the book scales and how much high-loss volume arrives early. The main growth-vs-risk timing lever."],
