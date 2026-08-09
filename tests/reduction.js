@@ -101,17 +101,24 @@ function runReduction(label, overrides) {
   console.log(`  cum NI M36: frozen=${(rf.cum[last] / 1e6).toFixed(3)}m current=${(rc.cum[last] / 1e6).toFixed(3)}m`);
 }
 
+// cureToRevBal: false (Milestone 5a) is added to both degenerate parameter sets below.
+// The frozen 3b engine predates cure-re-route entirely (no such key, no such behaviour),
+// so reproducing it bit-for-bit requires the CURRENT engine's cure re-route to be
+// switched OFF — this is exactly the flag-off invariance this gate is meant to enforce.
+// No other parameter, tolerance, or expectation in this file is touched.
 console.log('=== VARIANT 1: paySegMix0 [0.58, 0.21, 0.21], payRateBySeg [1.00, 0.28, 0.28] ===');
 runReduction('VARIANT 1 (paySegMix0 [0.58,0.21,0.21])', {
   paySegMix0: [0.58, 0.21, 0.21],
   payRateBySeg: [1.00, 0.28, 0.28],
   payMigrate: IDENTITY,
+  cureToRevBal: false,
 });
 
 runReduction('VARIANT 2 (paySegMix0 [0.58,0.42,0.00], segment 2 empty)', {
   paySegMix0: [0.58, 0.42, 0.00],
   payRateBySeg: [1.00, 0.28, 1.00],
   payMigrate: IDENTITY,
+  cureToRevBal: false,
 });
 
 console.log('\n' + (fails === 0 ? 'ALL REDUCTION CHECKS PASSED' : fails + ' CHECK(S) FAILED'));

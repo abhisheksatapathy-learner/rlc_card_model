@@ -82,6 +82,36 @@ const DEFAULTS = {
   // direction (overstates eligible spend, and therefore overstates rewards cost, rather than
   // understating it).
   rwdEligibleShare: 1.0,
+  // ---- Cure re-route (Milestone 5a) ----------------------------------------------------
+  // Historically (3b/3c/3d) a cured delinquent balance never returned to revBal and was
+  // never booked as cash received: cureE (the EMI-hazard share, hzE, of last month's
+  // closing dq[] buckets) fed emiOrig = (planned + cureE) * (1 + convFee), i.e. it was
+  // implicitly CONVERTED TO EMI, while cureF (the hzC share) simply vanished from the
+  // model with no booking at all (implicitly "paid off"). See docs/project-milestones.md,
+  // Milestone 3b closing note, for the original decision and its explicit warning that
+  // changing this needs RE-VERIFYING the shared-cascade no-double-count guarantee, not
+  // just re-routing pesos.
+  //
+  // cureToRevBal: true (Master decision, Milestone 5a) changes ONLY the cureE leg: instead
+  // of feeding emiOrig, cureE now returns to revBal as PERFORMING debt, entering the
+  // `minimum` payment segment (segBal[2]/segAcct[2]) — a customer who has just cured is
+  // behaviourally unlikely to be a full payer. It is NOT booked as cash received and NOT
+  // charged off; it is still owed and still earns interest, exactly like any other
+  // revolving balance, starting the following month (this month's segInt is computed on
+  // the OPENING segBalIn, before cureE arrives — the same one-month seasoning lag 3b/3c
+  // already use for every other balance-sourced flow). cureF's treatment is UNCHANGED by
+  // this flag — it still vanishes with no booking; only the EMI-conversion leg is
+  // re-routed. EMI itself is NOT removed here (that is Milestone 5b): emiOrig simply stops
+  // reading cureE and becomes driven by planned alone: emiOrig = planned * (1 + convFee).
+  // revConv (the conversion-fee revenue) and dBlend (the blended EMI default rate) are
+  // updated symmetrically — charging a "conversion fee" or blending in cureE's default
+  // rate on money that no longer converts to EMI would be its own inconsistency.
+  //
+  // cureToRevBal: false reproduces the PRE-5a engine EXACTLY, bit-for-bit — see
+  // tests/fixtures/model_3d_frozen.js and audit.js's flag-off invariance test. This is the
+  // rwdEarnRate-precedent pattern (Milestone 3d): ship the new behaviour as the live
+  // default, but keep an exact off-switch that proves the change is genuinely additive.
+  cureToRevBal: true,
 };
 
 // Share of a segment's statement residual that is CARRIED rather than paid in full.
@@ -363,8 +393,13 @@ function simulate(P, shocks) {
     // EMI — planned splits off the STATEMENT only, so it must use dqInStmt. Back in 3b's
     // position (top of the EMI block, after the dq cascade) — F3 needs no reorder here.
     const planned = (stmt - dqInStmt) * P.plannedEmi;
-    const emiOrig = (planned + cureE) * (1 + P.convFee);
-    const dBlend = (planned + cureE) > 0 ? (P.dPl * planned + P.dCu * cureE) / (planned + cureE) : P.dPl;
+    // cureToEmi (Milestone 5a): the EMI-conversion leg of cure. At cureToRevBal: false this
+    // is cureE, exactly as every milestone before 5a computed it. At cureToRevBal: true,
+    // cureE no longer converts to EMI (it returns to revBal instead — see the segBal[2]
+    // block below), so the EMI book reads 0 for it and emiOrig is driven by planned alone.
+    const cureToEmi = P.cureToRevBal ? 0 : cureE;
+    const emiOrig = (planned + cureToEmi) * (1 + P.convFee);
+    const dBlend = (planned + cureToEmi) > 0 ? (P.dPl * planned + P.dCu * cureToEmi) / (planned + cureToEmi) : P.dPl;
     emiOrigHist.push(emiOrig); dBlendHist.push(dBlend); emiOrigNetHist.push(emiOrig * (1 - dBlend));
     let emiInt = 0, emiPrin = 0;
     for (let k = 1; k <= 6; k++) if (t - k >= 1) { emiInt += emiOrigNetHist[t - 1 - k] * bInt[k - 1]; emiPrin += emiOrigNetHist[t - 1 - k] * bPrin[k - 1]; }
@@ -411,6 +446,22 @@ function simulate(P, shocks) {
       segDq[s] = Math.min(segPre[s], Math.max(0, segDqRaw[s]));
       segBal[s] = segPre[s] - segDq[s];
     }
+    // ---- Cure re-route (Milestone 5a) ------------------------------------------------
+    // cureE (the hzE/EMI-hazard share of last month's closing dq[] buckets, computed
+    // above alongside cureF/co, BEFORE this month's dqIn even enters dq[]) leaves the
+    // dq[] cascade exactly once — via the (1-hzCt-hzEt) aging factor applied to every
+    // bucket when nd[] was built earlier in this loop, identically regardless of this
+    // flag. What changes is where it lands. At cureToRevBal: false it fed emiOrig above
+    // (cureToEmi = cureE) and is NOT added here, reproducing every prior milestone
+    // exactly. At cureToRevBal: true it is added HERE, once, directly into segBal[2]
+    // (the `minimum` segment, decision 2) as newly PERFORMING debt — not booked as cash
+    // received, not charged off, still owed and still earning interest starting next
+    // month via segBalIn's payMigrate carry-forward. It cannot also be in cureToEmi
+    // (zeroed above under this same flag), so it enters revBal exactly once and never
+    // simultaneously flows through the co -> ncl charge-off path (co is drawn only from
+    // dq[5]'s non-cure, non-EMI-resolution residual — see the co/cureF/cureE block above
+    // — so cureE was never part of co in the first place, flag or no flag).
+    if (P.cureToRevBal) segBal[2] += cureE;
     const intBilled = segInt[0] + segInt[1] + segInt[2];
     const carried = segCarr[0] + segCarr[1] + segCarr[2];
     const outstanding = segOut[0] + segOut[1] + segOut[2];
@@ -425,7 +476,10 @@ function simulate(P, shocks) {
     const payRateEff = outstanding > 0 ? repaid / outstanding : 0;
 
     // revenue
-    const revConv = (planned + cureE) * P.convFee;
+    // revConv (Milestone 5a): a conversion fee on volume that ACTUALLY converts to EMI —
+    // uses the same cureToEmi leg emiOrig/dBlend use above, not cureE unconditionally, so
+    // no fee is booked on money that instead returns to revBal under cureToRevBal: true.
+    const revConv = (planned + cureToEmi) * P.convFee;
     const revIchg = billed * ((1 - P.intlShare) * P.ichgDom + P.intlShare * P.ichgIntl);
     const revTot = revConv + revIchg + emiInt + penColl + revInt;
 
@@ -518,11 +572,26 @@ function simulate(P, shocks) {
     // Math.max(0, ...) clamp binding; that is a real event worth failing on, not something to
     // paper over. Do NOT renormalize segAcct to goodAcct, and do NOT add a per-segment
     // Math.max(0, ...) clamp — it would silently break the partition.
+    // ---- Cure re-route, account side (Milestone 5a) -----------------------------------
+    // curesAcct (hzC-hazard blocked accounts, unaffected by this flag — cureF's treatment
+    // is unchanged) is still allocated proportionally to the opening performing mix, same
+    // as every milestone before 5a. emiResAcct (hzE-hazard blocked accounts — the SAME
+    // population whose money, cureE, now returns to revBal) is routed specifically into
+    // segAcct[2] (`minimum`) when cureToRevBal is true, in step with segBal[2] += cureE
+    // above (decision 3, money/account symmetry) — rather than pro-rata across all three
+    // segments. goodAcct's own increment (further above) is UNCHANGED by this flag: the
+    // total count of accounts returning to good standing is the same either way, only
+    // which SEGMENT they land in differs. Summed over s, curesAllocated == curesAcct +
+    // emiResAcct in both branches, so sum(segAcct) == goodAcct keeps holding structurally
+    // regardless of the flag (audit.js TEST 12's structural guard).
     for (let s = 0; s < 3; s++) {
       const segShare = segAcctTot > 0 ? segAcctIn[s] / segAcctTot : P.paySegMix0[s];
+      const curesAllocated = P.cureToRevBal
+        ? curesAcct * segShare + (s === 2 ? emiResAcct : 0)
+        : (curesAcct + emiResAcct) * segShare;
       segAcct[s] = segAcctIn[s] + tot[i] * P.paySegMix0[s]
                  - churnOutAcct * segShare - inflowAcct * segShare
-                 + (curesAcct + emiResAcct) * segShare;
+                 + curesAllocated;
     }
 
     out.grossAdd[i] = tot[i];

@@ -72,10 +72,14 @@ share of inflow that will ultimately cure rather than charge off.
 
 ### EMI sub-book
 
-Instalment conversions from two sources: planned conversions off good statements, and
-cure-path conversions out of delinquency (which carry a higher default rate). Blended
-reducing-balance annuity factors across the 3- and 6-month tenors give interest and principal
-per vintage month; defaults are recognised on a tenor-dependent lag.
+Instalment conversions. Through Milestone 3d/pre-5a, there were two sources: planned
+conversions off good statements, and cure-path conversions out of delinquency (which carried
+a higher default rate). **As of Milestone 5a (`cureToRevBal: true`, the shipped default), the
+cure-path leg no longer feeds this book** — see "Cure re-route" below. The EMI book now
+receives ONLY planned conversions off good statements at the shipped default; the cure-path
+leg is still available by setting `cureToRevBal: false`. Blended reducing-balance annuity
+factors across the 3- and 6-month tenors give interest and principal per vintage month;
+defaults are recognised on a tenor-dependent lag.
 
 ### Dual-basis P&L
 
@@ -135,6 +139,82 @@ once it exists.
 All three segment parameters (the origination mix, the per-segment repayment rates, and the
 migration matrix) are **PLACEHOLDER**, pending pilot data, the same status `revolveRate` and
 `payRate` carried before they were retired as inputs in this milestone.
+
+### Cure re-route (Milestone 5a)
+
+Through Milestone 3d, a cured delinquent balance never returned to `revBal`. The six-bucket
+`dq[]` cascade splits each month's pre-update stock into three disjoint pieces via two cure
+hazards, `hzC` and `hzE`: `co` (charges off), `cureF` (the `hzC` share, which simply vanished
+— implicitly "paid off" with no booking at all), and `cureE` (the `hzE` share, which fed
+`emiOrig` — implicitly "converted to EMI"). Neither leg was ever booked as cash received.
+
+**Milestone 5a changes only the `cureE` leg.** `cureToRevBal: true` (the shipped default)
+routes it back into `revBal` as **PERFORMING debt** instead of into `emiOrig` — it is still
+owed and still earns interest, but it is not booked as cash received and not charged off.
+It lands specifically in the `minimum` payment segment (`segBal[2]`/`segAcct[2]`, see
+"Payment-behaviour segments" above): a customer who has just cured a delinquency episode is
+behaviourally unlikely to be a full payer, so distributing the new balance across all three
+segments (or defaulting it into `full`) would misrepresent the population. Because the
+matching accounts (`emiResAcct`, the `hzE` share of blocked accounts) route into
+`segAcct[2]` in the same step, money and accounts move together — the same discipline the
+account state machine has enforced since Milestone 3a. `cureF`'s treatment (the `hzC` leg) is
+**unchanged** — it still vanishes with no booking; this milestone touches only the
+EMI-conversion leg.
+
+**This money/account coupling is arithmetic symmetry, not population symmetry.** The two
+sides move together within the same flag branch and the same loop iteration — that is what
+TEST 14e proves, and it proves it correctly on both the money and account legs — but the
+underlying pools they draw from are not identical. The money side (`cureE`, via `dqPrevTot =
+sum(dq)`) is fed by `dqIn = dqInStmt + dqInBal`, i.e. both statement-sourced AND
+balance-sourced delinquency (`src/model.js` around lines 355-356, 373). The account side
+(`emiResAcct`, via `blkPrev`/`blkAcct`) is fed only by `inflowAcct = transactingPre *
+pdqAcct`, where `pdqAcct = dqInStmt / stmt` — statement-sourced only, a Milestone 3b judgment
+call explicitly flagged at the time because the balance-sourced share "has no independent
+account-level basis" (`src/model.js` around lines 544-550). This gap predates Milestone 5a
+and is not introduced by it; 5a is simply the first milestone to route real pesos through the
+newly-created `segAcct[2]`/`segBal[2]` pairing, which is why the caveat needs stating here.
+The practical consequence: the pesos-per-account of the freshly-cured segment-2 cohort is not
+tightly grounded, since the money and account populations are not identical. This is recorded
+as an open gap and a candidate for a future milestone, not a defect in 5a's re-route itself.
+
+**Naming note, not a code change:** `src/engine_v5.py:356` names the dq money-bucket total
+`blkPrevBal` (`blkPrevBal = sum(dq)`), which reads as easily confusable with the account-side
+`blkPrev`/`blkAcct` defined later in the same file (`src/engine_v5.py:549-555`) — the money
+and account totals are two distinct variables with similar names. The arithmetic is correct
+in both Python and JS; this is flagged purely as a naming-clarity item for a future tidy-up,
+not acted on here.
+
+**The flag is the guard.** `cureToRevBal: false` reproduces every prior milestone
+bit-for-bit — `tests/fixtures/model_3d_frozen.js` is a frozen snapshot of the engine
+immediately before this change, and `tests/audit.js` TEST 14a asserts the flag-off path
+matches it array-for-array to `~1e-12`. This is the same additive-change discipline
+`rwdEarnRate = 0` established in Milestone 3d: ship the new behaviour live, but prove it can
+be switched off back to exactly the old behaviour.
+
+**No-double-count is the crux, not a formality.** A peso leaving `dq[]` via the `hzE` hazard
+must arrive in `revBal` exactly once, and must not simultaneously still be treated as an EMI
+origination. This holds because: (1) `co` is drawn only from bucket 5's non-cure residual and
+never touches `cureF`/`cureE` at all — proven independently from published `dqTot`/`dqIn`/
+`co`/`cureF`/`cureE` in TEST 14c; (2) `emiOrig`/`dBlend`/`revConv` all read a `cureToEmi`
+term that is exactly zero under `cureToRevBal: true`, so `cureE` cannot also land in the EMI
+book — proven by reconstructing `emiOrig` from `stmtResidual` alone (no `cureE` term) and
+matching the published array exactly in TEST 14d; and (3) an independent reconstruction of
+"money leaving `dq[]` via `hzE`" (from the `dqIn` history and hazards) matches an independent
+reconstruction of "money arriving in `revBal`" (the roll-forward residual of `revBal`/
+`revInt`/`revCarried`/`revRepaid`/`revDq`) every month, in TEST 14b.
+
+**The economic consequence, reported separately, not blended into one number** (see
+`docs/project-milestones.md`, Milestone 5a section, for the exact figures): the revolving
+book is larger, which raises both interest income and credit exposure. Cumulative net credit
+losses over the 36-month horizon are actually *lower*, because the cure-path leg no longer
+carries the EMI book's higher, front-loaded default rate (`dCu`) — it now faces the same
+balance-sourced delinquency draw (`revDq`) as any other revolving balance. **This is not
+evidence the enlarged book is safer.** `eclRev` (the stage-1 PFRS 9 coverage rate applied to
+the performing revolving balance) remains an uncalibrated **PLACEHOLDER** (0.02), applied
+identically to a freshly-cured balance as to any other `minimum`-segment balance — even
+though a customer who just cured a delinquency episode is behaviourally a worse credit risk
+than the book average. If anything, the smaller measured NCL is a signal that `eclRev`
+coverage on the now-larger book needs *more* scrutiny, not less.
 
 ### Rewards (Milestone 3d)
 

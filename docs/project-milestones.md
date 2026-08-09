@@ -292,3 +292,109 @@ TEST 13a-13d), `audit2.js` (all money checks passed, including new MONEY TEST K)
 `reduction.js` (unchanged, both variants passing to worst rel error ~2e-15), cockpit assembly
 (offline-hardened, zero external URLs), and `check_consistency.py` (75/75 arrays, JS/Python
 worst relative delta `0.00e+00`).
+
+## Milestone 5a state (cure re-route — cured balance returns to revBal as performing debt)
+
+**The highest-risk change attempted in this repository to date, because it touches the
+shared `dq[]` cascade's no-double-count guarantee directly** — the guarantee the Milestone
+3b closing note (see above) explicitly warned would need RE-VERIFYING, not just re-routing
+pesos, before this change was safe to make.
+
+Through Milestone 3d, a cured delinquent balance never returned to `revBal` and was never
+booked as cash received. The `dq[]` cascade's two cure hazards split each month's pre-update
+stock into `co` (charges off), `cureF` (the `hzC` share — vanished, implicitly "paid off",
+**unchanged by this milestone**), and `cureE` (the `hzE` share — fed `emiOrig`, implicitly
+"converted to EMI"). **Milestone 5a changes only the `cureE` leg**: `cureToRevBal: true`
+(the new shipped default) routes it back into `revBal` as PERFORMING debt in the `minimum`
+payment segment instead of into `emiOrig`. It is still owed and still earns interest; it is
+NOT booked as cash received and NOT charged off. The matching accounts (`emiResAcct`) route
+into `segAcct[2]` in the same step, so money and accounts move together in the same branch
+and the same loop iteration — decision 3, **arithmetic symmetry**. This is NOT population
+symmetry: the money pool (`dqPrevTot`, feeding `cureE`) is sourced from `dqIn = dqInStmt +
+dqInBal` — both statement- and balance-sourced delinquency — while the account pool
+(`blkPrev`/`blkAcct`, feeding `emiResAcct`) only ever receives inflow gated on `pdqAcct =
+dqInStmt / stmt`, statement-sourced only, a pre-existing Milestone 3b judgment call (see
+`src/model.js` around lines 544-550) predating this milestone and unchanged by it.
+Consequently the pesos-per-account of the newly-cured segment-2 cohort is not tightly
+grounded — this is a pre-existing architectural gap, not a 5a defect, and is a candidate for
+a future milestone, not a fix folded into this one. See `docs/METHODOLOGY.md`, "Cure re-route
+(Milestone 5a)", for the full mechanics.
+
+- **`cureToRevBal: false` reproduces every prior milestone bit-for-bit.** Following the
+  `rwdEarnRate = 0` precedent from Milestone 3d — ship the new behaviour live, but prove it
+  is genuinely additive by keeping an exact off-switch. `tests/fixtures/model_3d_frozen.js`
+  freezes the engine at HEAD `3e0f90fee28c3121faec9635b19c3af47e5be2cf`, immediately before
+  this milestone's first line of code, in the same full-module-snapshot format
+  `tests/fixtures/model_3b_frozen.js` already established. `audit.js` TEST 14a asserts
+  `cureToRevBal: false` matches it array-for-array and scalar-for-scalar to worst relative
+  error `0.00e+0` — genuinely bit-identical, not merely close.
+- **The no-double-count guarantee holds, verified three independent ways** (`audit.js` TEST
+  14b-14d, none of them reading the engine's own `cureE` computation back against itself):
+  (1) `co` is drawn only from bucket 5's non-cure residual and never touches `cureF`/`cureE`
+  at all — reconstructed purely from published `dqTot`/`dqIn`/`co`/`cureF`/`cureE`, worst
+  rel error `6.51e-16`; (2) under `cureToRevBal: true`, `emiOrig` is reconstructed from
+  published `stmtResidual` alone (no `cureE` term at all) and matches the published array to
+  worst rel error `3.49e-16` — with an explicit vacuity check confirming the SAME
+  reconstruction genuinely diverges at `cureToRevBal: false`, so this is a real
+  discriminator, not a check that would pass regardless of the flag; (3) an independent
+  reconstruction of money LEAVING `dq[]` via the `hzE` hazard (from the `dqIn` history and
+  DEFAULTS hazards) matches an independent reconstruction of money ARRIVING in `revBal` (the
+  roll-forward residual of `revBal`/`revInt`/`revCarried`/`revRepaid`/`revDq`) every month,
+  worst rel error `2.39e-14`. Arithmetic symmetry (`segAcct[2]` consistent with `segBal[2]`
+  within the same flag branch and loop step) is confirmed by a term-level reconstruction in
+  TEST 14e, worst rel error `3.65e-16` (accounts) / `1.77e-16` (balance) — TEST 14e has teeth
+  on both the money and account legs and correctly pins what it pins. What it does NOT pin,
+  and was never designed to, is *population* symmetry: `dqPrevTot` (money) draws on both
+  statement- and balance-sourced delinquency while `blkPrev` (accounts) draws on
+  statement-sourced delinquency only, so the pesos-per-account of the cured cohort is not
+  independently grounded. Pre-existing gap (Milestone 3b), not introduced by 5a; candidate for
+  a future milestone.
+- **`revConv` (the EMI conversion-fee revenue) and `dBlend` (the blended EMI default rate)
+  were updated symmetrically with `emiOrig`**, not left as an oversight: charging a
+  conversion fee, or blending in `cureE`'s higher default rate (`dCu`), on money that no
+  longer converts to EMI would be its own inconsistency. All three now read a shared
+  `cureToEmi` term (`= cureToRevBal ? 0 : cureE`) rather than `cureE` unconditionally.
+- **`tests/reduction.js` passes unchanged** apart from the minimal required edit: both
+  degenerate parameter sets now set `cureToRevBal: false` explicitly (the frozen 3b engine
+  predates cure re-route entirely, so reproducing it requires the current engine's cure
+  re-route to be switched off). No other parameter, tolerance, or expectation was touched;
+  both variants still pass to worst rel error ~2e-15.
+- **The economic consequence, reported separately** (`audit.js` TEST 14f, an informational
+  block, not an assertion — the TEST 13d precedent), comparing `cureToRevBal: true`
+  (shipped) against `cureToRevBal: false` (bit-identical to frozen 3d) at DEFAULTS:
+
+  | metric | cureToRevBal: false | cureToRevBal: true | delta |
+  |---|---|---|---|
+  | revBal M36 | ₱1,043.19m | ₱1,208.42m | +₱165.23m |
+  | cum revInt M36 | ₱450.93m | ₱510.78m | +₱59.85m |
+  | cum ncl M36 | ₱236.72m | ₱197.06m | -₱39.66m |
+  | cum NI M36 (cash) | -₱434.21m | -₱408.19m | +₱26.03m |
+
+  The revolving book is now LARGER — that raises BOTH interest income and credit exposure,
+  exactly as the brief anticipated. Cumulative net credit losses over the 36-month horizon
+  are actually *lower* under the new routing: the cure-path leg no longer carries the EMI
+  book's higher, front-loaded default rate (`dCu = 0.12`) — it now faces the same
+  balance-sourced delinquency draw (`revDq`) as any other revolving balance, and a share of
+  that draw itself cures again rather than charging off within the 36-month window.
+  **This is NOT evidence the enlarged book is safer.** `eclRev` (the stage-1 PFRS 9 coverage
+  rate on the performing revolving balance) remains an uncalibrated **PLACEHOLDER** (0.02),
+  applied identically to a freshly-cured balance as to any other `minimum`-segment balance —
+  even though a customer who just cured a delinquency episode is behaviourally a worse
+  credit risk than the book average. If anything, the smaller measured NCL is a signal that
+  `eclRev` coverage on the now-larger book needs MORE scrutiny, not less. Do not read this
+  milestone's improved cum NI M36 as a reason to relax credit-cost calibration.
+- **`curesAcct`/`cureF` (the `hzC` leg) is completely untouched.** It still vanishes with no
+  booking, on both the money and account sides, exactly as every milestone before 5a. Only
+  the EMI-conversion leg was in scope.
+- **The central finding is unchanged and must not be read as overturned:** losses are
+  comparatively resistant, demand is fragile, and willingness-to-pay requires a pilot. A
+  ₱26.03m narrowing of an already ~₱408m loss, built on a still-uncalibrated `eclRev`
+  placeholder covering a now-larger balance, is not grounds to revisit that finding — if
+  anything, the placeholder-coverage gap this milestone exposes on the enlarged book is a
+  reason for MORE caution before a pilot, not less.
+
+Validated end-to-end at HEAD on this checkpoint: `audit.js` (all checks passed, including
+new TEST 14a-14f), `audit2.js` (all money checks passed, including new MONEY TEST L),
+`reduction.js` (both variants passing to worst rel error ~2e-15 with the minimal
+`cureToRevBal: false` edit), cockpit assembly (offline-hardened, zero external URLs), and
+`check_consistency.py` (75/75 arrays, JS/Python worst relative delta `0.00e+00`).

@@ -373,8 +373,14 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         # EMI — planned splits off the STATEMENT only, so it must use dqInStmt. Back in 3b's
         # position (top of the EMI block, after the dq cascade) — F3 needs no reorder here.
         planned = (stmt - dqInStmt) * P["plannedEmi"]
-        emiOrig = (planned + cureE) * (1 + P["convFee"])
-        dBlend = (P["dPl"] * planned + P["dCu"] * cureE) / (planned + cureE) if (planned + cureE) > 0 else P["dPl"]
+        # cureToEmi (Milestone 5a): the EMI-conversion leg of cure. At cureToRevBal: false
+        # this is cureE, exactly as every milestone before 5a computed it. At
+        # cureToRevBal: true, cureE no longer converts to EMI (it returns to revBal instead
+        # — see the segBal[2] block below), so the EMI book reads 0 for it and emiOrig is
+        # driven by planned alone. See model.js DEFAULTS comment for the full decision.
+        cureToEmi = 0.0 if P["cureToRevBal"] else cureE
+        emiOrig = (planned + cureToEmi) * (1 + P["convFee"])
+        dBlend = (P["dPl"] * planned + P["dCu"] * cureToEmi) / (planned + cureToEmi) if (planned + cureToEmi) > 0 else P["dPl"]
         emiOrigHist.append(emiOrig); dBlendHist.append(dBlend); emiOrigNetHist.append(emiOrig * (1 - dBlend))
         emiInt = emiPrin = 0.0
         for k in range(1, 7):
@@ -427,6 +433,24 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         for s in range(3):
             segDq[s] = min(segPre[s], max(0.0, segDqRaw[s]))
             segBal[s] = segPre[s] - segDq[s]
+        # ---- Cure re-route (Milestone 5a) -------------------------------------------
+        # cureE (the hzE/EMI-hazard share of last month's closing dq[] buckets, computed
+        # above alongside cureF/co, BEFORE this month's dqIn even enters dq[]) leaves the
+        # dq[] cascade exactly once — via the (1-hzCt-hzEt) aging factor applied to every
+        # bucket when new[] was built above, identically regardless of this flag. What
+        # changes is where it lands. At cureToRevBal: false it fed emiOrig above
+        # (cureToEmi = cureE) and is NOT added here, reproducing every prior milestone
+        # exactly. At cureToRevBal: true it is added HERE, once, directly into segBal[2]
+        # (the `minimum` segment, decision 2) as newly PERFORMING debt — not booked as
+        # cash received, not charged off, still owed and still earning interest starting
+        # next month via segBalIn's payMigrate carry-forward. It cannot also be in
+        # cureToEmi (zeroed above under this same flag), so it enters revBal exactly once
+        # and never simultaneously flows through the co -> ncl charge-off path (co is
+        # drawn only from dq[5]'s non-cure, non-EMI-resolution residual — see the
+        # co/cureF/cureE block above — so cureE was never part of co in the first place,
+        # flag or no flag).
+        if P["cureToRevBal"]:
+            segBal[2] += cureE
         intBilled = segInt[0] + segInt[1] + segInt[2]
         carried = segCarr[0] + segCarr[1] + segCarr[2]
         outstanding = segOut[0] + segOut[1] + segOut[2]
@@ -441,7 +465,11 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         payRateEff = repaid / outstanding if outstanding > 0 else 0.0
 
         # revenue
-        revConv = (planned + cureE) * P["convFee"]
+        # revConv (Milestone 5a): a conversion fee on volume that ACTUALLY converts to EMI
+        # — uses the same cureToEmi leg emiOrig/dBlend use above, not cureE
+        # unconditionally, so no fee is booked on money that instead returns to revBal
+        # under cureToRevBal: true.
+        revConv = (planned + cureToEmi) * P["convFee"]
         revIchg = billed * ((1 - P["intlShare"]) * P["ichgDom"] + P["intlShare"] * P["ichgIntl"])
         revTot = revConv + revIchg + emiInt + penColl + revInt
 
@@ -543,11 +571,28 @@ def simulate(P: dict, C: dict, ov: Overrides | None = None) -> dict:
         # failing on, not something to paper over. Do NOT renormalize segAcct to goodAcct,
         # and do NOT add a per-segment max(0.0, ...) clamp — it would silently break the
         # partition.
+        # ---- Cure re-route, account side (Milestone 5a) -------------------------------
+        # curesAcct (hzC-hazard blocked accounts, unaffected by this flag — cureF's
+        # treatment is unchanged) is still allocated proportionally to the opening
+        # performing mix, same as every milestone before 5a. emiResAcct (hzE-hazard
+        # blocked accounts — the SAME population whose money, cureE, now returns to
+        # revBal) is routed specifically into segAcct[2] (`minimum`) when cureToRevBal is
+        # true, in step with segBal[2] += cureE above (decision 3, money/account
+        # symmetry) — rather than pro-rata across all three segments. goodAcct's own
+        # increment (above) is UNCHANGED by this flag: the total count of accounts
+        # returning to good standing is the same either way, only which SEGMENT they
+        # land in differs. Summed over s, curesAllocated == curesAcct + emiResAcct in
+        # both branches, so sum(segAcct) == goodAcct keeps holding structurally
+        # regardless of the flag.
         for s in range(3):
             segShare = segAcctIn[s] / segAcctTot if segAcctTot > 0 else P["paySegMix0"][s]
+            if P["cureToRevBal"]:
+                curesAllocated = curesAcct * segShare + (emiResAcct if s == 2 else 0.0)
+            else:
+                curesAllocated = (curesAcct + emiResAcct) * segShare
             segAcct[s] = (segAcctIn[s] + tot[i] * P["paySegMix0"][s]
                           - churnOutAcct * segShare - inflowAcct * segShare
-                          + (curesAcct + emiResAcct) * segShare)
+                          + curesAllocated)
 
         # profiles: accounts aged >= 6 weighted by full-pay share. Uses dqInStmt
         # (Milestone 3b), not the combined dqIn — this is "share of THIS statement", same

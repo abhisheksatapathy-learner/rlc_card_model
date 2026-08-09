@@ -114,5 +114,6 @@
     ]
   ],
   "rwdEarnRate": 0,
-  "rwdEligibleShare": 1
+  "rwdEligibleShare": 1,
+  "cureToRevBal": true
 }

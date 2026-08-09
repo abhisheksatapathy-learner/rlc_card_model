@@ -89,5 +89,30 @@ const loRevolve=simulate(Object.assign({},DEFAULTS,{paySegMix0:[0.80,0.10,0.10],
 const hiRevolve=simulate(Object.assign({},DEFAULTS,{paySegMix0:[0.40,0.30,0.30],payMigrate:IDENTITY_J}));
 approx(hiRevolve.revBal[last]>loRevolve.revBal[last]?1:0,1,0,'higher-carry paySegMix0 -> higher revBal at M36');
 
+console.log('\n=== MONEY TEST L: CURE RE-ROUTE (Milestone 5a) — assets/EMI-side consequence checks ===');
+// The detailed cure-re-route gate (flag-off invariance, cure conservation, no-double-count,
+// money/account symmetry) lives in tests/audit.js TEST 14. This section covers the two
+// MONEY-side identities that are audit2.js's own territory (assets and EMI outstanding),
+// restated with the new inflow present, so a future assets/EMI regression cannot hide
+// behind "audit.js only checked revBal".
+//
+// L1: assets = float + dq + emi + revBal must STILL hold exactly at cureToRevBal: true —
+// this is MONEY TEST E's identity, re-run here explicitly under the new default so a
+// mis-routed cureE (e.g. added to revBal but ALSO left inflating floatA or emiOut) would
+// break it. r/DEFAULTS already carry cureToRevBal: true, so this is not a new run.
+let wL1=0;for(let i=0;i<T;i++){const a=r.floatA[i]+r.dqTot[i]+r.emiOut[i]+r.revBal[i];wL1=Math.max(wL1,Math.abs(a-r.assets[i])/(r.assets[i]||1));}
+approx(wL1,0,1e-9,'assets identity still holds under cureToRevBal:true (assets = floatA+dqTot+emiOut+revBal)');
+
+// L2: emiOut must be STRICTLY SMALLER at cureToRevBal:true than at cureToRevBal:false,
+// every month from the point cureE first becomes positive onward — the EMI book stops
+// receiving the cureE leg entirely (decision 5), so its outstanding balance can only be
+// lower or equal, never higher, at any month.
+const rOff=simulate(Object.assign({},DEFAULTS,{cureToRevBal:false}));
+let emiOutViol=false;
+for(let i=0;i<T;i++){ if(r.emiOut[i]>rOff.emiOut[i]+1e-6) emiOutViol=true; }
+approx(emiOutViol?0:1,1,0,'emiOut[t] (cureToRevBal:true) never exceeds emiOut[t] (cureToRevBal:false) any month — the EMI book only shrinks or stays equal when cureE stops feeding it');
+const emiOutDeltaM36=(rOff.emiOut[last]-r.emiOut[last])/1e6;
+console.log('   emiOut M36: cureToRevBal:false P'+(rOff.emiOut[last]/1e6).toFixed(2)+'m vs cureToRevBal:true P'+(r.emiOut[last]/1e6).toFixed(2)+'m (down P'+emiOutDeltaM36.toFixed(2)+'m)');
+
 console.log('\n'+(fails===0?'ALL MONEY CHECKS PASSED':fails+' FAILED'));
 process.exit(fails?1:0);
