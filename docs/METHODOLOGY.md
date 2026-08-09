@@ -5,18 +5,43 @@ orientation, quick start, and repository layout.
 
 ## Product being modelled
 
-A QRPh-only revolving credit line at a Philippine digital bank. QRPh is the country's
-instant-payment QR rail — there is no Visa/Mastercard involvement, so there is effectively no
-interchange revenue (a nominal issuer share is carried as a memo line only).
+A physical, network-branded credit card in the Philippines — usable by any issuer (bank or
+fintech) evaluating this launch decision, not a description tied to a single institution.
+This repository began as a fork of a different product (a QRPh-only revolving credit line,
+QRPh being the country's instant-payment QR rail with no Visa/Mastercard involvement and
+therefore no interchange), and has evolved substantially since. `docs/project-milestones.md`
+records the full milestone-by-milestone history of that evolution (Milestones 2 through 7);
+this section describes the current state only. `src/model.js`'s `DEFAULTS` object is the
+authoritative parameter set — verify any figure below against it before relying on it.
 
-Economics are **fee-based, not interest-bearing**:
+Economics are **interchange- and interest-based**, not fee-based:
 
 - Spending limit starts at ~₱5,000 and ladders to a ₱20,000 cap on a review cycle.
 - Everything spent in a month is billed on a single statement.
-- The customer pays an **8% processing fee** on what they used. No interest if paid on time.
-- **No minimum payment** — pay in full or go delinquent.
-- Delinquency triggers a penalty rate and a frozen line.
-- Large statements can be converted to 3- or 6-month instalments (EMI) for a conversion fee.
+- The issuer earns **scheme interchange** on domestic and international transactions
+  (`ichgDom`, `ichgIntl`, `intlShare`, `schemeBps`, `schemeTxnFee` — Milestone 2, replacing
+  the original fork's flat 8% processing fee at unchanged product size), net of a scheme cost
+  line (`schemeC`) for Visa/Mastercard assessment and switching fees.
+- A statement not paid in full **carries a revolving balance that earns interest**
+  (`revInt`), capped at the BSP Circular 1165 (19 Jan 2023) ceiling of 3%/month (36%/year) on
+  unpaid outstanding balance (`apr`, bounded by `aprCap`; Milestone 3a).
+- Payment behaviour is **not** a single pooled revolve/repay rate. The revolving book is split
+  into three performing payment-behaviour segments — full-payer, partial, minimum — each
+  migrating monthly on a row-stochastic matrix and repaying at its own rate (Milestone 3c; see
+  "Payment-behaviour segments" below).
+- **BSP-floored minimum payment** — `minPayRate`/`minPayFloor` — replaces the original fork's
+  "pay in full or go delinquent" rule; the minimum-payment segment still repays at least the
+  regulatory floor every month.
+- Delinquency ages through a six-bucket cascade; a cured balance returns to the revolving book
+  as performing debt rather than being written off or converted to an instalment product (see
+  "Cure re-route" below).
+- **Rewards** accrue on eligible spend at an earn rate (`rwdEarnRate`, currently shipped at 0
+  pending a sourced redemption-value figure — see "Rewards" below).
+- **Annual-fee revenue** (`annualFee`, `annualFeeOn`) is billed to surviving accounts at their
+  12/24/36-month anniversaries (Milestone 7; see "Annual fee" below).
+- **Instalment (EMI) conversion has been fully retired from the engine** (Milestone 5b). It
+  was a relic of the original QRPh revolving-credit-line fork with no place in a physical
+  credit-card model; see "EMI retirement" below for what changed and why.
 
 ## Engine mechanics
 
@@ -62,30 +87,49 @@ the same marketing spend now yields fewer funded accounts.
 
 ### Delinquency and loss
 
-Six monthly Markov buckets. Each month a fraction of the delinquent stock cures (returns to
-good standing) or resolves via EMI conversion; the residual ages one bucket. Balances
-surviving bucket 6 charge off at 180 DPD. Recoveries arrive on a lag as a percentage of
-charged-off principal.
+Six monthly Markov buckets. Each month a fraction of the delinquent stock cures — at the
+shipped default (`cureToRevBal: true`) returning to `revBal` as performing debt, see "Cure
+re-route" below — or ages one bucket further; balances surviving bucket 6 charge off at 180
+DPD. Recoveries arrive on a lag as a percentage of charged-off principal.
 
-Delinquency inflow is derived from terminal unit loss, grossed up for the fee and for the
-share of inflow that will ultimately cure rather than charge off.
+Delinquency inflow (`dqIn`) is derived from terminal unit loss, grossed up for the share of
+inflow that will ultimately cure (via the `hzC`/`hzE` cure hazards, `phiC`/`phiE`) rather than
+charge off — `dqInStmt = lossP / dqDenom`, where `dqDenom = (1 - phiC - phiE) + phiE * dCu`.
+As of Milestone 3b, credit losses are founded on total credit exposure (billed statement
+volume PLUS the opening revolving balance), not statement volume alone: `dqIn = dqInStmt +
+dqInBal`, both charged through the same six-bucket cascade with no double-count.
 
-### EMI sub-book
+### EMI retirement (Milestone 5b)
 
-Instalment conversions. Through Milestone 3d/pre-5a, there were two sources: planned
-conversions off good statements, and cure-path conversions out of delinquency (which carried
-a higher default rate). **As of Milestone 5a (`cureToRevBal: true`, the shipped default), the
-cure-path leg no longer feeds this book** — see "Cure re-route" below. The EMI book now
-receives ONLY planned conversions off good statements at the shipped default; the cure-path
-leg is still available by setting `cureToRevBal: false`. Blended reducing-balance annuity
-factors across the 3- and 6-month tenors give interest and principal per vintage month;
-defaults are recognised on a tenor-dependent lag.
+Through Milestone 5a, the engine carried a separate EMI (instalment-conversion) sub-book, fed
+by planned conversions off good statements and (depending on `cureToRevBal`) cure-path
+conversions out of delinquency, amortised on blended 3-/6-month reducing-balance annuity
+factors. **As of Milestone 5b, EMI has been deleted from the engine entirely** — it was judged
+a relic of the original QRPh revolving-credit-line fork with no place in a physical
+credit-card model, and no engine code path reads `emiRate`, `convFee`, `t3`, `plannedEmi`, or
+`dPl` any longer. `dCu` is the one exception kept live: it is not EMI-specific and still feeds
+`dqDenom` above regardless of EMI's existence.
+
+The retired keys remain in `DEFAULTS` as inert placeholders (not deleted), following the same
+precedent already set for `floatm`/`revolveRate`/`payRate` — historical Excel-builder rows and
+the milestone decision record still reference them, and removing the keys outright would
+shrink the `DEFAULTS` key-set check `tests/check_consistency.py` guards. Do not read their
+presence in `DEFAULTS` as evidence EMI is a live feature.
+
+`cureToRevBal: false` (the flag governing what happens to a cured delinquent balance — see
+"Cure re-route" below) was redefined at the same time: since it can no longer feed a
+now-deleted EMI conversion, it instead routes the cured balance to immediate charge-off with
+no recovery lag — a genuinely conservative alternative to the shipped default
+(`cureToRevBal: true`), not a reproduction of any prior milestone's behaviour.
 
 ### Dual-basis P&L
 
 - **Management basis** — credit cost is the cash charge-off net of recoveries.
 - **Statutory basis (PFRS 9)** — expected credit losses are provisioned upfront against the
-  delinquent stock, the EMI book and performing float, using a coverage ladder by bucket.
+  delinquent stock, the performing revolving balance (`eclRev`) and the funded float
+  (`eclFloat`), using a coverage ladder by bucket. (`eclEmi` was retired alongside EMI —
+  Milestone 5b — and is no longer read; kept as an inert `DEFAULTS` key for the same
+  key-set-stability reason as the other retired EMI fields.)
 
 Both bases are reported. They diverge sharply under stress, and that divergence is
 economically meaningful rather than an artifact: a loss spike hits the statutory P&L
@@ -141,6 +185,12 @@ migration matrix) are **PLACEHOLDER**, pending pilot data, the same status `revo
 `payRate` carried before they were retired as inputs in this milestone.
 
 ### Cure re-route (Milestone 5a)
+
+**Historical note:** this section describes the Milestone 5a decision and its mechanics as
+they stood relative to the Milestone 3d engine, including the (since Milestone 5b, deleted)
+`emiOrig`/`revConv`/`dBlend` EMI variables it re-routed money away from. See "EMI retirement"
+above for the current, post-Milestone-5b state — `cureToRevBal: false` no longer feeds an EMI
+book at all; it now charges the cured balance off immediately instead.
 
 Through Milestone 3d, a cured delinquent balance never returned to `revBal`. The six-bucket
 `dq[]` cascade splits each month's pre-update stock into three disjoint pieces via two cure
@@ -248,6 +298,50 @@ An illustrative (not calibrated) sweep of `rwdEarnRate` in `tests/audit.js` show
 of this cost line, expressed as a share of cumulative interchange income — see the Milestone
 3d section of `docs/project-milestones.md` for the results and the same caveat repeated there.
 
+### Annual fee (Milestone 7)
+
+A new revenue line, `annFeeRev`, billed to surviving accounts at their 12/24/36-month
+anniversaries — never at origination — and added additively into `pretax`/`ptS`, controlled
+by an `annualFee`/`annualFeeOn` toggle pair.
+
+- **Billing mechanic.** The billed population at each anniversary is `tot[v-1] * surv` — the
+  same vintage-level, churn-survival-only account count `act` already uses, deliberately
+  *without* the further usage-based dampening `act` applies, since this is a stock
+  (membership) fee, not a usage fee. Per-vintage charge-off is not tracked at the vintage
+  level in this model (charge-off status lives only at the portfolio level, via
+  `goodAcct`/`blkAcct`), so the billed population is a modest overstatement — it can include
+  some accounts that will charge off before their next anniversary.
+- **`annualFee` DEFAULT = ₱2,000/year**, sourced from real Philippine issuer fee tables —
+  specifically the Security Bank Classic entry-tier figure, close to the BPI mass-market
+  cluster's midpoint (`docs/research/ph-card-annual-fees.md`, sourced directly off BPI's and
+  Security Bank's published fee schedules, with a qualitative first-year-waiver confirmation
+  from RCBC). This is a single entry-tier reference point, not a blended average across
+  issuers or tiers, and is an explicit **PLACEHOLDER** pending calibration to a specific
+  product's target tier — the same discipline `ichgDom`/`apr`/`rwdEarnRate` already carry.
+  `annualFeeOn` defaults `true`: all three sourced issuers charge an annual fee on their
+  mass-market primary cards after a first-year waiver, with fee-free products existing only as
+  a minority of each issuer's lineup.
+- **Two disclosed simplifications, both inflating the headline in the same direction.** (1)
+  `annFeeRev` is kept out of `revTot`/the gross-receipts-tax (GRT) base — added as its own
+  line directly in `pretax`/`ptS`, mirroring the existing `rwd`/fraud precedent — so annual-fee
+  revenue is not subject to GRT in this model; real-world GRT treatment of card fee income was
+  not verified. (2) The fee is booked as fully billed == fully collected at every anniversary,
+  with no waiver, dispute, or write-off modelled. Both simplifications overstate `annFeeRev`
+  and net income relative to reality, in the same direction as each other — see the caveat in
+  the README's "central finding" section before treating the resulting breakeven as resolved.
+- **Economic consequence, at DEFAULTS.** Toggling `annualFeeOn` from `false` to `true` moves
+  cash-basis cumulative net income at month 36 from a loss to a modest profit and, for the
+  first time in this model's history, produces an **in-horizon cash-basis and operating
+  breakeven**. The more conservative **statutory (PFRS 9) basis still does not break even**
+  even with the fee switched on — its heavier ECL/provisioning drag is not overcome by the
+  added fee revenue alone. See `docs/project-milestones.md`'s Milestone 7 section for the
+  exact cumulative figures and month-of-breakeven values; this is a structurally correct
+  mechanic responding to an uncalibrated placeholder fee level, not a demand-elasticity
+  finding, and does not by itself answer whether Philippine cardholders would accept a fee at
+  this level.
+- **Open gap:** the cockpit UI does not yet expose an `annualFee`/`annualFeeOn` toggle to the
+  reader — it is wired into both engines but not yet into `src/cockpit_template.html`.
+
 ### Timed shock
 
 A crisis that **arrives, bites, and passes** — distinct from the sustained scenario buttons,
@@ -320,5 +414,13 @@ disagreement.
 - The Timed Shock feature exists in the cockpit and both engines, but not in Excel.
 - The cockpit's P&L presentation (quarterly columns, common-size view, contribution
   waterfall, per-line explanatory sublines) has no Excel equivalent.
+- The annual-fee mechanic (`annualFee`/`annualFeeOn`, Milestone 7) is wired into both engines
+  but has no cockpit UI toggle yet — the cockpit cannot currently be used to explore the
+  fee-on/fee-off comparison interactively.
+- The annual-fee model's GRT-exclusion and full-collection (no waiver/write-off) assumptions
+  are both unresolved for lack of a sourced correction rate, and both overstate net income in
+  the same direction — see "Annual fee" above.
+- `rwdEarnRate` ships at 0 — the shipped baseline P&L omits real rewards cost entirely, pending
+  a sourced per-point redemption value (`docs/research/ph-card-rewards-benchmarks.md`).
 - There is no written investment memorandum in this repository — the deliverables are the
   model artifacts.
