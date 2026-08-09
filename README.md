@@ -138,3 +138,9 @@ against.
 - The model is deterministic given its inputs; the Monte Carlo layer perturbs loss severity,
   demand, delinquency and churn to produce outcome distributions.
 - All figures are Philippine Pesos. Horizon is fixed at 36 months.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE). Most model inputs are placeholder values pending real pilot
+data; see the notice in the cockpit and `docs/research/ph-card-rewards-benchmarks.md` before
+treating any output as a forecast.
