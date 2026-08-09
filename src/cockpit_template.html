@@ -182,6 +182,42 @@ window.addEventListener("unhandledrejection",function(e){window.__cockpitError("
     <div class="card" style="margin-top:16px"><h3>What the funnel produces</h3><div id="funOut"></div>
     <div class="note">The approval rate is the growth–risk coupling: cutting it lowers open-market losses but raises cost per activated customer mechanically — same marketing spend, fewer funded accounts. TransUnion is pulled on every application including declines, which is why bureau cost per activated customer is a multiple of the ₱60 pull price.</div></div>
   </div>
+  <div class="tab" id="tab-repay">
+    <h2>Repayment behavior — origination mix, migration &amp; the regulatory floor</h2>
+    <div class="sub">How new customers pay from day one, how that mix drifts across the 36-month origination horizon, and how customers migrate between payment segments month to month. <b>Every control on this tab is PLACEHOLDER, pending pilot data</b> — see each control's note. Payment behavior drives <span class="mono">revBal</span>/<span class="mono">revInt</span>, the second-largest revenue line after interchange, so these are high-leverage assumptions despite being unsourced.</div>
+    <div id="repayPartitionWarn" class="card" style="display:none;border-left:3px solid var(--bad);margin-bottom:16px">
+      <h3 class="bad">Partition broken — results will not reconcile</h3>
+      <div style="font-size:13px;line-height:1.6">At least one sum below is off 100%. The engine does not renormalize the origination mix or the migration matrix — it structurally relies on the caller supplying sum-to-1 vectors, and a genuine divergence is designed to fail loudly rather than be silently rescaled. Fix every sum flagged in red below before trusting <span class="mono">revBal</span>/<span class="mono">revInt</span> or any other downstream number.</div>
+    </div>
+    <div class="card" style="border-left:3px solid var(--warn)">
+      <h3>Three PERFORMING payment states</h3>
+      <div style="font-size:13px;line-height:1.6">Every new account originates into one of three states: <b>full</b> (pays the statement in full, never carries a balance), <b>partial</b>, or <b>minimum</b>. Delinquency is a <b>separate</b>, six-bucket cascade — not a fourth state here; a performing account can still miss a statement and fall into the delinquency path independently of which of these three segments it is in.</div>
+    </div>
+    <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:16px">
+      <div class="card"><h3>Origination mix — start (M1) vs. end (M36)</h3>
+        <div id="repayMixCtrl"></div>
+        <div class="note"><span class="mono">paySegMix0End</span> ships <b>byte-identical</b> to <span class="mono">paySegMix0</span> by default — the two right-hand sliders start equal to the two left-hand sliders, and the drift chart below is flat until you move one. There is <b>no sourced research</b> indicating which direction a real book's origination-quality mix would drift over a 36-month horizon; moving these sliders explores a hypothesis, it does not represent a calibrated finding. Sums are shown live but <b class="bad">not auto-corrected</b> — the engine relies on this mix summing to exactly 100% (it deliberately does NOT renormalize; a genuine divergence is meant to fail loudly, not be silently rescaled — see model.js's segAcct partition comments). If either sum drifts off 100%, the engine's account/balance partition (sum of segments == the book total) becomes internally inconsistent and <b class="bad">results will not reconcile</b> — this is not ordinary "garbage in, garbage out," it breaks a structural invariant. Fix the sliders yourself before trusting downstream numbers.</div>
+      </div>
+      <div class="card"><h3>Repayment rate by segment</h3>
+        <div id="repayRateCtrl"></div>
+        <div class="note"><span class="mono">payRateBySeg</span> — the share of that segment's outstanding balance repaid each month. PLACEHOLDER pending pilot data. Full-payer is fixed conceptually at 1.00 (pays in full) though editable here; minimum-payer is meant to sit at the regulatory floor (<span class="mono">minPayRate</span>/<span class="mono">minPayFloor</span>, in the Inputs tab's "Payment-behaviour floor" group) — the engine takes whichever of the floor or this rate binds.</div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px"><h3>Monthly migration between segments (<span class="mono">payMigrate</span>)</h3>
+      <div class="sub" style="margin-bottom:8px">Row-stochastic 3×3 matrix — each row is the FROM state, each column the TO state; every row must sum to 100%. Editable per-row triplets, same live-sum convention as the mix vectors (left of this card) — sums shown live, <b class="bad">not auto-corrected</b>. Row-stochasticity is a structural requirement the engine relies on (it does not renormalize); if a row drifts off 100%, the same account/balance partition break described on the mix card applies here too — <b class="bad">results will not reconcile</b>. PLACEHOLDER pending pilot data — this is a fixed assumption, not observed transition data from any actual book.</div>
+      <div id="repayMigrateCtrl"></div>
+    </div>
+    <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:16px">
+      <div class="card"><h3>Origination-mix drift, by ORIGINATION month (1–36)</h3>
+        <div id="repayDriftChart"></div>
+        <div class="note">This is the direct visual proof of what the origination-mix-drift mechanic (paySegMix0 → paySegMix0End) does: the interpolated mix a customer originating in month <i>i</i> starts with, <b>not</b> a calendar-month time series. Flat lines = no drift (the default). This chart replicates the engine's own interpolation formula in the cockpit (verified against model.js, not guessed) purely for display — it does not feed back into the simulation.</div>
+      </div>
+      <div class="card"><h3>Book-wide blended rates, by CALENDAR month (1–36)</h3>
+        <div id="repayEffChart"></div>
+        <div class="note">Already-published engine outputs (<span class="mono">R.revolveRateEff</span> / <span class="mono">R.payRateEff</span>) — the realised, book-wide blend across all originating cohorts and all migration to date, at each calendar month. Distinct from the drift chart on the left: this reflects the whole book's history, not one origination cohort's starting point.</div>
+      </div>
+    </div>
+  </div>
   <div class="tab" id="tab-ue">
     <h2>Unit economics — per ₱100 billed</h2>
     <div class="sub">Every revenue and cost item, itemized, at the reference month. This is the ledger behind the "loss buffer" argument.</div>
@@ -385,6 +421,14 @@ window.addEventListener("unhandledrejection",function(e){window.__cockpitError("
 </script>
 <script>
 const P = Object.assign({}, DEFAULTS);
+// Object.assign is a SHALLOW copy — array/matrix-valued DEFAULTS fields would otherwise be
+// the SAME array objects as DEFAULTS itself. The new repayment-behavior tab (Milestone 8
+// cockpit exposure) writes into these in place via sliders, so they must be deep-cloned here
+// or dragging a slider would silently mutate the shared DEFAULTS module object.
+P.paySegMix0 = P.paySegMix0.slice();
+P.paySegMix0End = P.paySegMix0End.slice();
+P.payRateBySeg = P.payRateBySeg.slice();
+P.payMigrate = P.payMigrate.map(row=>row.slice());
 let R = simulate(P);
 let mcRuns = null;
 const fmt = (x,d=0)=>x==null?"—":x.toLocaleString("en-PH",{maximumFractionDigits:d,minimumFractionDigits:d});
@@ -404,6 +448,9 @@ const SCHEMA = [
   ["annualFeeOn","Annual fee enabled",0,1,1,"bool","Fee-charging vs. fee-free product configuration — turn off to model a no-annual-fee card."],
   ["annualFee","Annual card fee (₱, billed at anniversaries)",0,5000,50,"n","Stock fee billed at account-year anniversaries (M12/M24/M36). PLACEHOLDER — sourced off a single entry-tier reference point (Security Bank Classic ₱2,000), not a calibrated blended figure across issuers or tiers. See the Research tab and docs/research/ph-card-annual-fees.md for the full BPI/Security Bank fee-table sourcing."],
   ["floatm","Float months funded",0.8,1.6,0.05,"x","Average months of statement balance the bank funds before repayment. Drives the float portion of funded assets = statement × this."]]],
+ ["Payment-behaviour floor (regulatory)", [
+  ["minPayRate","Minimum-payment rate (share of balance)",0.01,0.15,0.005,"%","Regulatory-mandated minimum-payment floor, as a share of outstanding balance — whichever of this or minPayFloor binds. The minimum-payer segment's repayment rate is set exactly at this floor (payRateBySeg[2] on the Repayment behavior tab). model.js does not cite a specific BSP circular number for this figure (unlike apr/aprCap, which cite BSP Circular 1165) — treat as the modelled regulatory-minimum mechanic, not a pinned citation."],
+  ["minPayFloor","Minimum-payment peso floor (₱)",100,2000,50,"n","Flat peso floor on the minimum payment, applied per account regardless of balance size — the greater of (rate × balance) or (this × account count) is charged. Same regulatory-floor caveat as minPayRate above."]]],
  ["Credit loss dial", [
   ["ulOwn","Unit loss — own base",0.005,0.05,0.001,"%","Share of own-base billed volume ultimately charged off (the CEO's loss definition). Lower — these are the bank's known deposit customers."],
   ["ulOpen","Unit loss — open market",0.01,0.08,0.001,"%","Same for paid-acquisition customers. Higher — thinner files, adverse selection. Blended book loss drifts toward this as open market scales."],
@@ -509,7 +556,7 @@ function buildScen(){
   s.querySelectorAll("button").forEach(b=>b.onclick=()=>{ curScen=b.dataset.s; Object.assign(P,SCENARIOS[curScen]); ["lossMult","demand"].forEach(syncPair); buildScen(); recompute(); });
 }
 
-const TABS=[["start","Start here"],["inputs","Inputs"],["dash","Dashboard"],["funnel","Funnel"],["ue","Unit economics"],["pnl","P&L"],["xsell","Cross-sell"],["research","Research"],["mc","Monte Carlo"],["shock","Timed shock"]];
+const TABS=[["start","Start here"],["inputs","Inputs"],["dash","Dashboard"],["funnel","Funnel"],["repay","Repayment behavior"],["ue","Unit economics"],["pnl","P&L"],["xsell","Cross-sell"],["research","Research"],["mc","Monte Carlo"],["shock","Timed shock"]];
 let curTab="start";
 function buildNav(){
   el("nav").innerHTML = TABS.map(([id,l])=>`<button data-t="${id}" class="${id===curTab?'on':''}">${l}</button>`).join("");
@@ -573,7 +620,7 @@ function dash(){
     {data:R.cumOp,color:"#1E6F8C",label:"Operating income (pre-tax)",beMark:R.beOp},
     {data:R.cum,color:"#0E7A5F",label:"Net income (cash)",beMark:R.beCash},
     {data:R.cumStat,color:"#C98A12",label:"Net income (statutory)",beMark:R.beStat}],{h:320});
-  barPair(el("revcost"), R.revTot, R.revTot.map((v,i)=>R.grt[i]+R.cof[i]+R.ncl[i]+R.fraud[i]+R.opex[i]), "Revenue","Total cost");
+  barPair(el("revcost"), R.revTot.map((v,i)=>v+R.annFeeRev[i]), R.revTot.map((v,i)=>R.grt[i]+R.cof[i]+R.ncl[i]+R.fraud[i]+R.opex[i]+R.rwd[i]), "Revenue","Total cost");
   const q=[["ichgDom","Domestic interchange","%"],["lossMult","Loss multiplier","x"],["demand","Demand multiplier","x"],["omApprove","Open-mkt approval rate","%"]];
   el("quickDials").innerHTML=q.map(([k,l,t])=>{
     const s=SCHEMA.flatMap(x=>x[1]).find(x=>x[0]===k);
@@ -725,8 +772,8 @@ function funnelRamp(){
 function ueRows(m){
   const i=m-1, B=R.billed[i]/100;
   if(B<=0) return null;
-  const rev=[["Penalties collected",R.penColl[i]],["Interchange income",R.revIchg[i]],["Interest income",R.revInt[i]]];
-  const cost=[["Gross receipts tax",R.grt[i]],["Cost of funds",R.cof[i]],["Net credit losses",R.ncl[i]],["Fraud losses",R.fraud[i]],["Collections",R.collC[i]],["Servicing",R.svcC[i]],["Transaction costs",R.txnC[i]],["Scheme fees",R.schemeC[i]],["Payment processing",R.payC[i]],["Customer acquisition",R.cac[i]],["Credit bureau",R.bureauC[i]],["Onboarding & KYC",R.kycC[i]]];
+  const rev=[["Penalties collected",R.penColl[i]],["Interchange income",R.revIchg[i]],["Interest income",R.revInt[i]],["Annual fee revenue",R.annFeeRev[i]]];
+  const cost=[["Gross receipts tax",R.grt[i]],["Cost of funds",R.cof[i]],["Net credit losses",R.ncl[i]],["Fraud losses",R.fraud[i]],["Rewards cost",R.rwd[i]],["Collections",R.collC[i]],["Servicing",R.svcC[i]],["Transaction costs",R.txnC[i]],["Scheme fees",R.schemeC[i]],["Payment processing",R.payC[i]],["Customer acquisition",R.cac[i]],["Credit bureau",R.bureauC[i]],["Onboarding & KYC",R.kycC[i]]];
   return {B,rev:rev.map(([l,v])=>[l,v/B]),cost:cost.map(([l,v])=>[l,v/B]),fixed:R.fixC[i]/B};
 }
 function ue(){
@@ -742,7 +789,7 @@ function ue(){
   h+=`<tr class="mutrow"><td class="l">Fixed opex memo</td><td>(${u.fixed.toFixed(2)})</td></tr>`;
   h+=`<tr class="total"><td class="l">Fully loaded margin</td><td>${(totR-totC-u.fixed).toFixed(2)}</td></tr>`;
   el("ueTable").innerHTML=h;
-  el("ueNote").innerHTML=`Loss buffer — the credit losses the unit economics can absorb before contribution hits zero — is <b class="mono">₱${buffer.toFixed(2)}</b> per ₱100 billed this month, against actual losses of ₱${u.cost.find(([l])=>l==="Net credit losses")[1].toFixed(2)}. Acquisition items (CAC, bureau, KYC) reflect this month's new cohorts spread over this month's billed volume; they shrink per ₱100 as the book matures.`;
+  el("ueNote").innerHTML=`Loss buffer — the credit losses the unit economics can absorb before contribution hits zero — is <b class="mono">₱${buffer.toFixed(2)}</b> per ₱100 billed this month, against actual losses of ₱${u.cost.find(([l])=>l==="Net credit losses")[1].toFixed(2)}. Acquisition items (CAC, bureau, KYC) reflect this month's new cohorts spread over this month's billed volume; they shrink per ₱100 as the book matures. Annual fee revenue is billed only at account anniversaries (age 12/24/36), so it appears as a spike in this month's figure rather than a smooth per-month contribution — pick an anniversary-heavy month to see its effect, or a mid-cycle month to see the base economics without it.`;
   // waterfall
   const items=[...u.rev.map(([l,v])=>({l,v})),...u.cost.map(([l,v])=>({l,v:-v}))];
   const W=380,rowH=21,L=180,mx=Math.max(...items.map(x=>Math.abs(x.v)),1);
@@ -1207,10 +1254,114 @@ function shockTab(){
    `Cumulative profit at M36 lands at <b>₱${fmt(S.cum[35]/1e6)}m</b> against <b>₱${fmt(B.cum[35]/1e6)}m</b> in the base case, and the funding hole deepens from ₱${fmt(B.peakDD/1e6)}m to <b>₱${fmt(S.peakDD/1e6)}m</b> — that widening drawdown, not the profit line, is the number to take to the board.`;
 }
 
+// ---------- Repayment behavior tab (Milestone 8 cockpit exposure) ----------
+const REPAY_SEGLBL=["Full payer","Partial payer","Minimum payer"];
+const REPAY_SEGCOL=["#0E7A5F","#C98A12","#C43D2F"];
+function repayPctDisp(v){ return (100*v).toFixed(1); }
+// Generic percent-axis line chart (0..~1-scale series, e.g. mix shares or blended rates) —
+// distinct from lineChart() above, which assumes peso-scale (÷1e6) y-axis ticks.
+function pctChart(container, series, opts){
+  opts=opts||{};
+  const W=760,H=opts.h||240,L=44,Rr=14,LEG=22,Tp=14+LEG,B=28;
+  const all=series.flatMap(s=>s.data);
+  let mn=Math.min(...all,0), mx=Math.max(...all,0.01); const pad=(mx-mn)*0.12||0.05; mn=Math.max(0,mn-pad); mx=mx+pad;
+  const X=i=>L+(W-L-Rr)*i/35, Y=v=>Tp+(H-Tp-B)*(1-(v-mn)/((mx-mn)||1));
+  let g=`<svg viewBox="0 0 ${W} ${H}" style="width:100%">`;
+  for(let k=0;k<=5;k++){const v=mn+(mx-mn)*k/5;
+    g+=`<line x1="${L}" y1="${Y(v)}" x2="${W-Rr}" y2="${Y(v)}" stroke="#E3E5E0"/>
+      <text x="${L-6}" y="${Y(v)+4}" text-anchor="end" font-size="10" fill="#6B7A74">${(100*v).toFixed(0)}%</text>`;}
+  for(let m=6;m<=36;m+=6) g+=`<text x="${X(m-1)}" y="${H-8}" text-anchor="middle" font-size="10" fill="#6B7A74">M${m}</text>`;
+  for(const s of series){
+    const pts=s.data.map((v,i)=>`${X(i)},${Y(v)}`).join(" ");
+    g+=`<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="2" ${s.dash?'stroke-dasharray="5 4"':''}/>`;
+  }
+  let lx=L+2;
+  for(const s of series){ g+=`<rect x="${lx}" y="10" width="14" height="3" fill="${s.color}"/><text x="${lx+18}" y="14" font-size="11" fill="#16261F">${s.label}</text>`; lx+=s.label.length*6.6+42; }
+  g+="</svg>"; container.innerHTML=g;
+}
+function repaySlideRow(label, dataAttrs, val){
+  const attrs = Object.entries(dataAttrs).map(([k,v])=>`data-${k}="${v}"`).join(" ");
+  return `<div class="row" style="padding:2px 0"><label style="flex:0 0 78px;font-size:11.5px;color:var(--mut)">${label}</label>
+    <input type="range" ${attrs} min="0" max="1" step="0.01" value="${val}">
+    <input class="val" ${attrs} value="${repayPctDisp(val)}"></div>`;
+}
+function buildRepayControls(){
+  // ---- origination mix: paySegMix0 (M1) vs paySegMix0End (M36), paired per segment ----
+  const mg=el("repayMixCtrl");
+  if(mg){
+    mg.innerHTML = REPAY_SEGLBL.map((lab,s)=>`
+      <div class="irow"><label style="font-size:13px;font-weight:600;display:block;margin-bottom:2px">${lab}</label>
+        ${repaySlideRow("M1 (origin.)",{rk:"paySegMix0",s},P.paySegMix0[s])}
+        ${repaySlideRow("M36",{rk:"paySegMix0End",s},P.paySegMix0End[s])}
+      </div>`).join("") +
+      `<div class="irow mono" style="font-size:12px;color:var(--mut);display:flex;gap:22px">
+        <span>M1 sum: <b id="repayMixSum0"></b></span><span>M36 sum: <b id="repayMixSumEnd"></b></span>
+      </div>`;
+    mg.querySelectorAll("input[type=range],.val").forEach(i=>i.addEventListener(i.type==="range"?"input":"change",repayMixOrRateInput));
+  }
+  // ---- repayment rate by segment: payRateBySeg (no sum constraint) ----
+  const rg=el("repayRateCtrl");
+  if(rg){
+    rg.innerHTML = REPAY_SEGLBL.map((lab,s)=>
+      `<div class="irow">${repaySlideRow(lab,{rk:"payRateBySeg",s},P.payRateBySeg[s])}</div>`).join("");
+    rg.querySelectorAll("input[type=range],.val").forEach(i=>i.addEventListener(i.type==="range"?"input":"change",repayMixOrRateInput));
+  }
+  // ---- migration matrix: payMigrate, editable 3x3, per-row triplets + row-sum readout ----
+  const mig=el("repayMigrateCtrl");
+  if(mig){
+    mig.innerHTML = REPAY_SEGLBL.map((rowLab,r)=>`
+      <div class="irow" style="padding-bottom:10px"><label style="font-size:13px;font-weight:600;display:block;margin-bottom:2px">From: ${rowLab}</label>
+        ${REPAY_SEGLBL.map((colLab,c)=>repaySlideRow("→ "+colLab,{rk:"payMigrate",r,c},P.payMigrate[r][c])).join("")}
+        <div class="mono" style="font-size:11.5px;color:var(--mut);margin-top:2px">Row sum: <b id="repayMigRowSum${r}"></b></div>
+      </div>`).join("");
+    mig.querySelectorAll("input[type=range],.val").forEach(i=>i.addEventListener(i.type==="range"?"input":"change",repayMixOrRateInput));
+  }
+  repayTab();
+}
+function repayMixOrRateInput(e){
+  const d=e.target.dataset, rk=d.rk;
+  let v=e.target.type==="range"?parseFloat(e.target.value):parseFloat(e.target.value.replace(/,/g,""))/100;
+  if(isNaN(v))return; v=Math.min(1,Math.max(0,v));
+  if(rk==="payMigrate") P.payMigrate[+d.r][+d.c]=v; else P[rk][+d.s]=v;
+  // sync the twin control (range<->val) for this exact cell without a full rebuild
+  const sel = rk==="payMigrate" ? `[data-rk="payMigrate"][data-r="${d.r}"][data-c="${d.c}"]` : `[data-rk="${rk}"][data-s="${d.s}"]`;
+  document.querySelectorAll(sel).forEach(x=>{ if(x.type==="range")x.value=v; else x.value=repayPctDisp(v); });
+  recompute();
+}
+function repayDriftSeries(){
+  const T=36;
+  return [0,1,2].map(s=>({
+    label:REPAY_SEGLBL[s], color:REPAY_SEGCOL[s],
+    // Verified against src/model.js:337 — effMix[s] = paySegMix0[s] + (paySegMix0End[s]-paySegMix0[s]) * (t-1)/(T-1),
+    // t = 1-indexed origination month. Here i (0..35) plays the role of (t-1), so i/(T-1) directly.
+    data: Array.from({length:T},(_,i)=>P.paySegMix0[s] + (P.paySegMix0End[s]-P.paySegMix0[s]) * i/(T-1))
+  }));
+}
+function repayTab(){
+  if(!el("repayMixCtrl") && !el("repayDriftChart")) return;
+  const sum0 = P.paySegMix0.reduce((a,b)=>a+b,0), sumE = P.paySegMix0End.reduce((a,b)=>a+b,0);
+  const near1 = v=>Math.abs(v-1)<0.005;
+  let anyOff=false;
+  const sumTxt=(v)=>(near1(v)?"":"⚠ ")+(100*v).toFixed(1)+"%";
+  if(el("repayMixSum0")){ el("repayMixSum0").textContent=sumTxt(sum0); el("repayMixSum0").className=near1(sum0)?"ok":"bad"; if(!near1(sum0))anyOff=true; }
+  if(el("repayMixSumEnd")){ el("repayMixSumEnd").textContent=sumTxt(sumE); el("repayMixSumEnd").className=near1(sumE)?"ok":"bad"; if(!near1(sumE))anyOff=true; }
+  for(let r=0;r<3;r++){
+    const rs = P.payMigrate[r].reduce((a,b)=>a+b,0);
+    const node = el("repayMigRowSum"+r);
+    if(node){ node.textContent=sumTxt(rs); node.className=near1(rs)?"ok":"bad"; if(!near1(rs))anyOff=true; }
+  }
+  if(el("repayPartitionWarn")) el("repayPartitionWarn").style.display = anyOff?"block":"none";
+  if(el("repayDriftChart")) pctChart(el("repayDriftChart"), repayDriftSeries(), {h:230});
+  if(el("repayEffChart")) pctChart(el("repayEffChart"), [
+    {label:"Revolve rate (eff.)", color:"#2F6FC4", data:R.revolveRateEff},
+    {label:"Pay rate (eff.)", color:"#0E7A5F", data:R.payRateEff}
+  ], {h:230});
+}
+
 function recompute(){
   R = simulate(P);
   mcRuns=null; el("mcVerdict").textContent="Inputs changed — press run to re-simulate.";
-  verdict(); dash(); funnel(); ue(); pnl(); xsell(); research(); shockTab();
+  verdict(); dash(); funnel(); repayTab(); ue(); pnl(); xsell(); research(); shockTab();
 }
 el("ueMonth")?.addEventListener("change",ue);
 function startPage(){
@@ -1218,18 +1369,20 @@ function startPage(){
    ["Inputs","Every editable assumption in one place, grouped by theme (pricing, funnel, costs, cross-sell). Each has a short note explaining it. Change anything here and the whole cockpit updates."],
    ["Dashboard","The headline picture: cumulative income on three bases (operating, cash, statutory) with breakeven markers, plus monthly revenue vs cost. Start here after Inputs."],
    ["Funnel","How customers are acquired — the six-stage funnel for both channels (own base and open market), the activation ramp, and the net-active user base after churn and delinquency."],
+   ["Repayment behavior","How new customers pay from day one (full/partial/minimum), how that origination mix drifts across the 36-month horizon, monthly migration between the three segments, and the regulatory-mandated minimum-payment floor. Every control here is PLACEHOLDER pending pilot data — this feeds directly into revBal/revInt, the second-largest revenue line after interchange."],
    ["Unit economics","The per-\u20b1100-billed ledger: every revenue and cost line, the contribution margin, and the credit-loss buffer. This is where the 'interchange and revolving interest absorb a lot of loss' story is proven."],
-   ["Timed shock","A crisis that arrives, bites, and passes \u2014 four independent dials (credit, origination pause, cure permanence, demand) fired against the current base case, showing what a real downturn does versus the always-on scenario buttons."],
    ["P&L","The full itemised profit &amp; loss, monthly and by year, on both management (cash) and statutory (PFRS 9) bases — including rewards cost and annual-fee revenue, plus a contribution-bridge waterfall from revenue to net income."],
    ["Cross-sell","The strategic prize: leads with clean payment history, how many convert to premium products, and the market-linked value of that pipeline — shown separately from the product's own P&L."],
    ["Research","What's actually been sourced from the Philippine card market \u2014 rewards earn rates, cashback headlines, expiry rules, and annual-fee schedules from BPI and Security Bank \u2014 and, just as importantly, the gaps: the redemption-value gap that keeps rwdEarnRate at zero, and UnionBank's blocked fee page."],
-   ["Monte Carlo","500 randomised futures showing the range of outcomes, not just the central case. Press \u2018Run\u2019 and read the probability of breaking even within 24 months."]];
+   ["Monte Carlo","500 randomised futures showing the range of outcomes, not just the central case. Press \u2018Run\u2019 and read the probability of breaking even within 24 months."],
+   ["Timed shock","A crisis that arrives, bites, and passes \u2014 four independent dials (credit, origination pause, cure permanence, demand) fired against the current base case, showing what a real downturn does versus the always-on scenario buttons."]];
   el("startTabs").innerHTML=tabs.map(([n,d])=>`<div style="padding:5px 0;border-bottom:1px solid var(--hair)"><b>${n}.</b> ${d}</div>`).join("");
   const sens=[
    ["Demand (usage per customer)","bad","The single biggest risk. Halving it never breaks even; it also has no offsetting benefit. Everything hinges on customers actually spending on the card."],
    ["Domestic &amp; international interchange","warn","The primary revenue engine on every transaction. Small changes move breakeven sharply — set by scheme rules, not the bank."],
    ["Annual fee (amount &amp; on/off)","warn","A large, newly-added revenue line (~₱621m over 36 months at the placeholder default — bigger than either interchange or interest individually) but the amount is an unsourced single-reference-point placeholder. Toggle annualFeeOn off to see how much of the breakeven picture it is carrying."],
    ["Credit-check pass rates","warn","Tighter approval means a smaller, cleaner book but higher bureau cost per funded customer. Trades scale and cost against credit quality."],
+   ["Payment-behavior mix (paySegMix0 / payRateBySeg)","warn","Directly drives revBal and revInt, the second-largest revenue line after interchange — a book skewed toward full-payers earns interchange but no revolving interest. All-PLACEHOLDER pending pilot data (Repayment behavior tab)."],
    ["Unit loss / loss multiplier","ok","Matters, but the product is resilient here — it takes a large, sustained loss increase to threaten viability."],
    ["Open-market size &amp; ramp","warn","Governs how fast the book scales and how much high-loss volume arrives early. The main growth-vs-risk timing lever."],
    ["Fixed opex at scale","warn","A pure cost drag. Keep it lean through the ramp or breakeven slips regardless of how good the product economics are."]];
@@ -1237,7 +1390,7 @@ function startPage(){
 }
 try{
 startPage();
-buildScen(); buildNav(); buildInputs(); buildShkControls(); showTab(); recompute();
+buildScen(); buildNav(); buildInputs(); buildRepayControls(); buildShkControls(); showTab(); recompute();
 el("mcbtn").onclick=runMC;
 el("ueMonth").addEventListener("change",ue);
 }catch(err){ if(window.__cockpitError) window.__cockpitError((err&&err.message)||String(err)); throw err; }
