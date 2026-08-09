@@ -484,6 +484,39 @@ and is not part of this section.
   retired — was scoped but not implemented in this package; `audit.js` TEST 15's
   acceptance proof (above) is the interim gate.
 
+**Package (b) addendum (EMI-deletion follow-up force-assessment, closes the item above):**
+- **TEST 10b (`audit.js` ~line 262-285), statement-sourced `dqInStmt` pin** — the reconstruction
+  `dqInStmtRecon = stmt - stmtResidual` was found to be a direct algebraic inversion of
+  `model.js`'s own `stmtResidual = stmt - dqInStmt` (a one-line definition, nothing else folded
+  in), so the reconstruction step proves nothing independent of the engine's own definition —
+  the prior comment's "genuine, non-tautological check" claim was inaccurate for that step. The
+  subsequent comparison against `lossP/dqDenom` still has real (DEFAULTS-scoped) teeth, and a
+  genuinely independent version of the same identity already exists in TEST 12b's "classic 3b
+  complement" (`dqIn - revDq == lossP/dqDenom`, via two separately-computed published arrays).
+  Comment rewritten in place to state this accurately; no code changes; TEST 12b left as the
+  authoritative independent check of this identity, not duplicated into TEST 10b.
+- **TEST 12b (`audit.js` ~line 495-554), F3 balance-sourced draw** — traced all three checks
+  (clamp, sum(segDq), classic complement) against current `model.js`; none reference EMI/
+  planned in their formulas (confirmed unchanged pre/post Milestone 5b), and the one input that
+  DID change shape (`stmtResidual`'s own defining formula) is consumed here only as an already-
+  published value, so the change is transparent to this test. No staleness found, no edits made.
+- **`model_5b_frozen.js` — assessed and deliberately NOT built.** The mechanism that made
+  `model_3b_frozen.js`/`model_3d_frozen.js` useful was a flag on the LIVE engine
+  (`cureToRevBal:false`) designed to degenerate into the frozen fixture's behaviour bit-for-bit
+  — a real, live comparison target. EMI was deleted outright, not gated behind a flag, and per
+  this repository's own product direction there is no plan to reintroduce it, so a
+  `model_5b_frozen.js` snapshot would have no live code path to ever diff against — it would sit
+  unused exactly as `model_3b_frozen.js`/`model_3d_frozen.js` do today (both of whose own
+  comparison gates, `reduction.js` and TEST 14a, are themselves already retired). The
+  regression-gate role that would justify one — "did the current engine's real-DEFAULTS output
+  ever silently drift" — is already filled, continuously, by TEST 15's comparison of
+  `simulate(DEFAULTS)` against `model_5b_inert.js`, whose captured values are, by TEST 15's own
+  acceptance proof, identical to today's live output to 1e-12. `git show a8645c9:src/model.js`
+  remains available forever as the historical record of the real live-EMI engine if ever needed;
+  no additional committed file is required to preserve that. TEST 15's acceptance proof (above)
+  therefore stands as the permanent gate, not merely an interim one — the "Open / flagged for
+  later" note above is resolved as "assessed, not needed" rather than "implemented."
+
 Validated end-to-end (contemporaneously with Milestone 7, since the two were integrated
 together — see Milestone 7 below for the exact command sequence and outputs): `audit.js`
 (TEST 14a/14d retired notes present, TEST 15 acceptance proof passing to 1e-12), `audit2.js`

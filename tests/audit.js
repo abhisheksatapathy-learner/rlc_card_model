@@ -265,15 +265,29 @@ console.log('   worst monthly rel error:',worstDqBal.toExponential(2),'at M'+wor
 // stmt/stmtResidual instead.
 //
 // Milestone 5b package (a): formula updated to match the model.js stmtResidual identity
-// surgery (found and fixed during this package's `.\make.ps1 all` pipeline run — the same
-// staleness class as TEST 14e's dqInStmt reconstruction, which the failure inventory already
-// named, but this instance was not separately enumerated there). Was
-// `stmtResidual = (stmt - dqInStmt) * (1 - plannedEmi)` [since planned =
-// (stmt-dqInStmt)*plannedEmi], so `dqInStmt = stmt - stmtResidual/(1-plannedEmi)`. Now,
-// with EMI deleted, `stmtResidual = stmt - dqInStmt` directly (no factor, since planned/EMI
-// no longer exists to split off), so `dqInStmt = stmt - stmtResidual`. Still independent of
-// revDq/dqIn entirely, a genuine, non-tautological check on the statement-sourced side. Kept
-// ALONGSIDE (not instead of) the classic 3b complement below, since both now hold.
+// surgery. Was `stmtResidual = (stmt - dqInStmt) * (1 - plannedEmi)`, so
+// `dqInStmt = stmt - stmtResidual/(1-plannedEmi)`. Now, with EMI deleted,
+// `stmtResidual = stmt - dqInStmt` directly (model.js:468) — a plain one-line definition with
+// nothing else folded in — so `dqInStmt = stmt - stmtResidual` is the algebraic inverse of
+// THAT SAME LINE, one step removed. Package b (EMI-deletion follow-up force-assessment)
+// corrected this comment: the reconstruction step below is NOT an independent check on
+// stmtResidual's formula — it recovers dqInStmt by construction, since stmtResidual was
+// itself derived from dqInStmt earlier in the same engine function. It would, however, still
+// catch a wiring bug in the output pipeline (e.g. out.stmtResidual[i] assigned the wrong
+// variable at model.js:680), since it reads r.stmt and r.stmtResidual as two separately
+// published arrays.
+// What DOES have teeth is the comparison against lossP[i]/dqDenom directly below: it pins the
+// recovered (otherwise-unpublished) dqInStmt value against dqInStmt's independent defining
+// formula, which is sensitive to dqShiftMult and the dqIn<0 floor (both no-ops at DEFAULTS,
+// so this comparison is a real, if DEFAULTS-scoped, check).
+// A genuinely independent reconstruction of this same identity (not tautologically tied to
+// stmtResidual) already exists in TEST 12b's "classic 3b complement" below:
+// `dqIn[t] - revDq[t] == lossP[t]/dqDenom`, using r.dqIn and r.revDq — two published arrays
+// computed via separate engine code paths, not derived from each other or from stmtResidual.
+// Duplicating that reconstruction here would add no new independent coverage, so it is left
+// where it already lives (TEST 12b) rather than repeated. This section is kept for its own
+// (partial, DEFAULTS-scoped) contribution and as a pipeline-wiring check, not as a second
+// independent proof of the same identity.
 let worstDqStmt=0,worstDqStmtT=0;
 for(let i=0;i<T;i++){
   const dqInStmtRecon=r.stmt[i]-r.stmtResidual[i];
@@ -726,9 +740,25 @@ console.log('\n--- TEST 14a: RETIRED (Milestone 5b package a) — was FLAG-OFF I
 // this gate caught. The old comparison code (require model_3d_frozen.js, diff every array/
 // scalar key against a cureToRevBal:false run) is preserved in git history at this file's
 // pre-5b state; nothing is deleted from disk, tests/fixtures/model_3d_frozen.js itself is
-// untouched. No direct replacement ships in this package (a `model_5b_frozen.js`-based
-// pinning test is package (b)'s scope, not this one's) — TEST 14b/14c below still cover the
+// untouched. No direct replacement ships in this package — TEST 14b/14c below still cover the
 // parts of the cure-re-route mechanism that are unrelated to EMI's existence.
+//
+// Package (b) (EMI-deletion follow-up force-assessment) evaluated building a
+// `model_5b_frozen.js` here, as this comment originally deferred, and concluded it is NOT
+// needed: the mechanism that made model_3b_frozen.js/model_3d_frozen.js USEFUL was a flag on
+// the LIVE engine (cureToRevBal:false) that was supposed to degenerate into the old,
+// pre-milestone behaviour — a real comparison target existed. EMI has no such flag; it was
+// deleted outright, not gated, and there is no plan to reintroduce it (see
+// docs/project-milestones.md, "physical credit-card model, no EMI product"). A
+// model_5b_frozen.js would therefore be a third historical fixture sitting next to two others
+// whose comparison tests are ALSO already retired (this one, and reduction.js's), with no
+// live code path left to diff it against — pure historical documentation that `git show
+// a8645c9:src/model.js` already provides for free. The regression-gate role that would
+// otherwise justify it — "did the current engine's real-DEFAULTS output drift" — is already
+// filled, continuously, by TEST 15's comparison of simulate(DEFAULTS) against
+// tests/fixtures/model_5b_inert.js (whose captured values are, per TEST 15 itself, identical
+// to today's live output to ~1e-12). See docs/project-milestones.md's Milestone 5b addendum
+// for the full writeup.
 const rFlagOff = simulate(Object.assign({}, DEFAULTS, { cureToRevBal: false }));
 approx(1, 1, 0, 'TEST 14a retired (see comment above) — cureToRevBal:false reproducing model_3d_frozen.js is no longer the expected behaviour post-EMI-deletion');
 
