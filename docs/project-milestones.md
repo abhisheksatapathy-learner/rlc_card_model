@@ -856,3 +856,108 @@ dist\RLC_Cockpit.html`, 169,938 bytes, offline-hardened, 0 external URLs, all 4 
 parse), and `python tests/check_consistency.py` (ALL CONSISTENCY CHECKS PASSED — CHECK 1 shows
 89 DEFAULTS params now mirrored, CHECK 4 shows 70/70 JS/Python array parity, worst relative
 delta 0.00e+00, `beCash`/`beStat`/`beOp` exact match both engines).
+
+## Milestone 9 state (Monte Carlo / stochastic-layer validation — no engine change)
+
+**The Monte Carlo layer (`monteCarlo()` in `src/model.js`, driving the cockpit's "Monte Carlo"
+tab — 500 simulated futures per button press) had zero test coverage prior to this milestone,**
+despite `simulate()` (which it calls 500 times per run) having been substantially rewritten
+across Milestones 3c-8 this session. This milestone adds coverage; it makes NO engine-logic
+change to `src/model.js` or `src/engine_v5.py`.
+
+- **Smoke test — `src/stochastic_v5.py` is current, not stale.** Ran as-is against the current
+  `src/engine_v5.py`/`data/assumptions_v5.json` (regenerated multiple times this session, now
+  carrying `annualFee`, `annualFeeOn`, `paySegMix0End`, etc.). Completed end-to-end without
+  error: 1000 sims in ~27s, `cum_be` mean 23.6mo, `cum_ni_m36_mn` mean ₱60.1m (p5 -₱113.1m / p95
+  ₱198.5m), `peak_dd_mn` mean -₱126.0m, `P(cumulative breakeven <= 24mo)=0%`,
+  `P(stable unit loss>4%)=20%`, `P(M36 cumulative loss)=23%`. No fix needed: `TRACKED` output
+  fields and `Overrides` still match current `engine_v5.py` exactly — `annualFee`/
+  `paySegMix0End` are DEFAULTS-level parameters read inside `simulate()`, not stochastic-layer
+  overrides, so there was nothing for the MC shock layer to go stale against.
+- **New `tests/audit.js` TEST 18 (18a-18e)** exercises `monteCarlo()` itself end-to-end (never
+  `simulate()` in isolation), all PASSED:
+  - **18a determinism** — `monteCarlo(DEFAULTS,30,123)` called twice is byte-identical,
+    field-for-field, across all 30 runs (proven, not assumed, for the seeded `mulberry32` PRNG).
+  - **18b shock-stream bounds/finiteness** — since `monteCarlo()`'s return value exposes only
+    each run's `simulate()` output, not the underlying `demandPath`/`lossMult`/`dqShift`/
+    `churnMult` shocks, this sub-test re-derives the shock stream with a verbatim copy of
+    `mulberry32`/`gauss` from `model.js`, consuming the RNG in the exact call order `monteCarlo`
+    does (39 draws/run: 36 for `demandPath`, then `lossMult`, `dqShift`, `churnMult`). Across 400
+    runs (14,400 demand-path draws): `demandPath` never left `[0.7,1.3]` (observed range
+    [0.7222,1.2316]), and `lossMult`/`dqShift`/`churnMult` were always finite with `lossMult`/
+    `churnMult` always strictly positive. This duplicates the formula (so it cannot catch a
+    formula-level bug in `model.js` itself) but does independently prove the Box-Muller/AR(1)
+    construction is numerically stable in practice — no NaN/Infinity from a degenerate draw —
+    which was the genuinely open question, not the clamp logic (which is tautologically bounded
+    by construction).
+  - **18c output sanity** — 300 runs at DEFAULTS: `cum`/`unitLoss`/`netActive` finite for all 36
+    months, every run.
+  - **18d distributional sanity** — cum NI @M36 across 300 runs: p5=-₱72.2m, p50=₱75.4m,
+    p95=₱186.8m — strict `p5<p50<p95` ordering with a ₱259.0m spread, proving the shock layer is
+    not degenerate (not silently collapsing every run to the same value).
+  - **18e composition with new engine features** — 500 runs (the cockpit's actual N) at current
+    DEFAULTS (`annualFeeOn:true`, live `paySegMix0End` drift): 0/500 runs produced any
+    non-finite value on any published array, confirming the MC shock layer composes cleanly with
+    every feature added this session (Milestones 3c-8), as expected since MC's `shocks` object
+    only perturbs `lossMult`/`demandPath`/`dqShift`/`churnMult`, orthogonal to those additions —
+    but "should be orthogonal" needed proving, not assuming.
+- **New `tests/check_consistency.py` CHECK 6 — JS `monteCarlo()` vs Python
+  `run_monte_carlo()` agree STATISTICALLY.** The two engines use different PRNGs (`mulberry32`
+  vs `numpy.random.default_rng()`) applying the same perturbation formulas (lognormal σ=0.25
+  loss mult, AR(1) φ=0.6/σ=0.05 clipped [0.7,1.3] demand path, normal σ=0.06 dq shift, lognormal
+  σ=0.15 churn mult), so bit-identical or run-by-run comparison is impossible by construction —
+  the only meaningful check is whether the two independent implementations converge on the same
+  underlying distribution. Method: N=500 sims each (JS via `monteCarlo(DEFAULTS,500,4242)`
+  through a node subprocess; Python via `run_monte_carlo(P,C,n=500,seed=4242)` imported
+  directly), N chosen as a runtime/precision tradeoff (Python's own 1000-sim smoke test takes
+  ~27s; 500 keeps the whole `check_consistency.py` run at ~7.3s wall-clock while giving a
+  standard error on the mean of ~4.5% of the underlying std deviation). No `scipy` dependency
+  added; all tolerance math is a first-principles normal-approximation standard error computed
+  with numpy alone. Metrics and PASS criteria: **mean cum NI @M36** and **mean peak drawdown** —
+  PASS if `|mean_JS - mean_PY| <= 4*sqrt(se_JS² + se_PY²)` (a pooled 4-sigma band, wide enough to
+  absorb N=500 sampling noise, tight enough to flag a GROSS divergence — a wrong sign or a
+  missing/dropped shock term would shift the mean by many multiples of a single standard error.
+  **Reviewer-identified, disclosed limitation: this band has an asymmetric catch rate** — it is
+  near-certain to catch gross bugs but has much less power against a moderate PARAMETER-level
+  miscalibration; a lognormal sigma typo of 0.25→0.35, for example, would only shift the mean by
+  roughly 3%, comfortably inside a band that is roughly 38% of the mean at N=500. A CHECK 6 PASS
+  is not proof the two engines' hardcoded shock-parameter constants (sigma=0.25/0.06/0.15,
+  phi=0.6 — each duplicated separately in `src/model.js` and `src/stochastic_v5.py`, with no
+  shared-source-of-truth check pinning them equal, unlike `DEFAULTS` itself which CHECK 1 does
+  pin) are identical to the last digit — only that the two runtime implementations converge on
+  statistically consistent aggregate behavior); **percentile band overlap** (p5/p50/p95 of cum NI
+  @M36) — PASS if each engine's median falls inside the other engine's [p5,p95] band, a weaker
+  distribution-shape check independent of the mean check; **P(breakeven≤24mo)** — PASS if
+  `|p_JS - p_PY| <= max(0.05, 4*sqrt(se_JS²+se_PY²))`, a pooled binomial-proportion SE band with
+  a 5-percentage-point floor (the observed probability here is near 0%, which would otherwise
+  make a pure-SE band spuriously tight). **Result, all PASSED:** cum NI @M36 mean JS=₱64.20m
+  (se=4.31) vs Python=₱61.47m (se=4.07), |diff|=2.73 vs a 23.71 band; peak drawdown mean
+  JS=-₱126.12m (se=1.27) vs Python=-₱125.03m (se=0.69), |diff|=1.09 vs a 5.76 band; cum NI @M36
+  percentiles JS p5/p50/p95 = -91.5/74.7/202.7 (₱m) vs Python -112.1/67.2/193.1 (₱m), each
+  median falls inside the other's band; `P(breakeven≤24mo)` JS=0.0% vs Python=0.0%. This is
+  genuine independent-implementation evidence the Python port's stochastic layer has not
+  silently diverged from the JS original despite the different PRNG.
+- **No engine bugs found.** Neither `src/model.js` nor `src/engine_v5.py` needed any change;
+  every finding was an absence of coverage (now closed), not a defect in either engine.
+- **Residual gaps / judgment calls, explicitly not resolved here:** (1) the 18b bounds/finiteness
+  check duplicates the `mulberry32`/`gauss` formula rather than exercising it via an exported
+  hook, so it cannot catch a bug in that formula itself, only in its numerical behaviour in
+  practice — closing this fully would require exporting shock internals from `monteCarlo()`,
+  which was judged out of scope (a `model.js` change, outside this milestone's ownership); (2)
+  CHECK 6's N=500/K=4-sigma choices are a considered but not uniquely-correct tradeoff, AND ARE
+  COUPLED — standard error shrinks as 1/sqrt(N), so raising N materially without reconsidering K
+  tightens the pooled-SE band and risks turning ordinary independent-RNG sampling noise into a
+  spurious failure; K=4 was chosen empirically against this repo's observed variance at N=500,
+  not derived algebraically from N, so it must be re-validated (not just rescaled) if N changes.
+  A future full run at N=1000+ (matching `stochastic_v5.py`'s own default) would tighten the
+  standard errors further at the cost of ~2x runtime; (3) this milestone validates that the two
+  engines' stochastic layers agree with each other and are numerically well-behaved — it does
+  NOT validate that the underlying shock DISTRIBUTIONS (lognormal σ=0.25 for loss, etc.) are
+  themselves well-calibrated to real Philippine credit-card risk; that remains an open pilot
+  question, unchanged from every prior milestone's central finding.
+
+Validated end-to-end at HEAD on this checkpoint: `node tests/audit.js` (ALL CHECKS PASSED,
+including new TEST 18a-18e), `node tests/audit2.js` (ALL MONEY CHECKS PASSED, unaffected —
+Monte Carlo has no money-basis assertions there), `python tests/check_consistency.py` (ALL
+CONSISTENCY CHECKS PASSED, including new CHECK 6), `python build/assemble_cockpit.py`
+(unaffected — this milestone touched no cockpit-facing source).

@@ -1,4 +1,4 @@
-const {simulate,DEFAULTS}=require('../src/model.js');
+const {simulate,DEFAULTS,monteCarlo}=require('../src/model.js');
 let fails=0;
 const approx=(a,b,tol,m)=>{const d=Math.abs(a-b);const rel=d/(Math.abs(b)||1);if(rel>tol){console.log(`  FAIL ${m}: ${a.toFixed(2)} vs ${b.toFixed(2)} (rel ${(100*rel).toFixed(2)}%)`);fails++;}else console.log(`  ok  ${m}`);};
 const r=simulate(DEFAULTS);
@@ -1191,6 +1191,95 @@ console.log('   uncalibrated, and a real minimum-payer-heavy portfolio would lik
 console.log('   than this placeholder credit-risk parameterisation currently assigns it. This is purely a demonstration');
 console.log('   that the paySegMix0End lever is live, not a finding about which direction origination mix should drift.');
 approx(1, 1, 0, 'paySegMix0End illustrative economic consequence reported above (REPORTED, not targeted)');
+
+console.log('\n=== TEST 18: MONTE CARLO / STOCHASTIC LAYER (monteCarlo(P,n,seed) in src/model.js) ===');
+// The MC tab was found to have zero prior test coverage this session despite being live and
+// user-facing (500 sims per cockpit button press). These tests exercise monteCarlo() itself
+// (never simulate() in isolation) so they cover the real shock-composition path.
+
+console.log('\n--- TEST 18a: DETERMINISM — same seed, same n, byte-identical output ---');
+const mc1 = monteCarlo(DEFAULTS, 30, 123);
+const mc2 = monteCarlo(DEFAULTS, 30, 123);
+let detWorst = 0, detKey = 'none';
+for (let s = 0; s < mc1.length; s++) {
+  for (const k of Object.keys(mc1[s])) {
+    const a = mc1[s][k], b = mc2[s][k];
+    if (Array.isArray(a)) {
+      for (let i = 0; i < a.length; i++) {
+        if (typeof a[i] !== 'number') continue;
+        if (a[i] !== b[i]) { detWorst = Math.max(detWorst, Math.abs(a[i] - b[i])); detKey = k + '@run' + s + ' M' + (i + 1); }
+      }
+    } else if (typeof a === 'number' && a !== b) {
+      detWorst = Math.max(detWorst, Math.abs(a - b)); detKey = k + '@run' + s;
+    }
+  }
+}
+approx(detWorst, 0, 0, 'monteCarlo(DEFAULTS,30,123) called twice is byte-identical run-for-run, field-for-field (worst diff at ' + detKey + ')');
+
+console.log('\n--- TEST 18b: SHOCK-STREAM BOUNDS & FINITENESS (independent re-derivation of the PRNG stream) ---');
+// monteCarlo() does not expose demandPath/lossMult/dqShift/churnMult on its return value (only
+// simulate()'s output per run is returned), so to check the shock stream itself — not just its
+// downstream economic effect — this re-derives it using a verbatim copy of mulberry32/gauss from
+// src/model.js, consuming the RNG in the exact same order monteCarlo() does per run (36 gauss()
+// calls building demandPath, then 1 for lossMult, 1 for dqShift, 1 for churnMult = 39/run). This
+// duplicates the formula (so it cannot catch a formula-level bug), but it DOES independently prove
+// the Box-Muller gauss() + AR(1) construction produces no NaN/Infinity and stays in-bounds across
+// many thousands of draws in practice, which was explicitly unverified before this test existed.
+function mulberry32_t(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function gauss_t(rng) { let u = 0, v = 0; while (u === 0) u = rng(); while (v === 0) v = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+const N18 = 400, seed18 = 777;
+const rng18 = mulberry32_t(seed18);
+let demandOOB = 0, nonFiniteShocks = 0, worstDemand = { lo: 1, hi: 1 };
+for (let s = 0; s < N18; s++) {
+  const demandPath = []; let x = 0;
+  for (let t = 0; t < 36; t++) {
+    x = 0.6 * x + gauss_t(rng18) * 0.05;
+    const d = Math.min(1.3, Math.max(0.7, 1 + x));
+    if (d < 0.7 - 1e-9 || d > 1.3 + 1e-9 || !Number.isFinite(d)) demandOOB++;
+    worstDemand.lo = Math.min(worstDemand.lo, d); worstDemand.hi = Math.max(worstDemand.hi, d);
+  }
+  const lossMult = Math.exp(gauss_t(rng18) * 0.25), dqShift = gauss_t(rng18) * 0.06, churnMult = Math.exp(gauss_t(rng18) * 0.15);
+  [lossMult, dqShift, churnMult].forEach(v => { if (!Number.isFinite(v)) nonFiniteShocks++; });
+  if (!(lossMult > 0) || !(churnMult > 0)) nonFiniteShocks++;
+}
+approx(demandOOB, 0, 0, 'demandPath stays within [0.7,1.3] at every month, every run, across ' + N18 + ' runs (' + (N18 * 36) + ' draws) — observed range [' + worstDemand.lo.toFixed(4) + ',' + worstDemand.hi.toFixed(4) + ']');
+approx(nonFiniteShocks, 0, 0, 'lossMult/dqShift/churnMult are always finite, and lossMult/churnMult always strictly positive, across ' + N18 + ' runs');
+
+console.log('\n--- TEST 18c: OUTPUT SANITY — key output arrays finite across all runs/months ---');
+const N18c = 300, mc18c = monteCarlo(DEFAULTS, N18c, 555);
+let nonFiniteOut = 0, nonFiniteKey = 'none';
+['cum', 'unitLoss', 'netActive'].forEach(k => {
+  mc18c.forEach((run, s) => {
+    (run[k] || []).forEach((v, i) => {
+      if (!Number.isFinite(v)) { nonFiniteOut++; if (nonFiniteKey === 'none') nonFiniteKey = k + '@run' + s + ' M' + (i + 1); }
+    });
+  });
+});
+approx(nonFiniteOut, 0, 0, 'cum/unitLoss/netActive are finite for all 36 months, all ' + N18c + ' runs, at DEFAULTS (first offender if any: ' + nonFiniteKey + ')');
+
+console.log('\n--- TEST 18d: DISTRIBUTIONAL SANITY — cross-run spread of cum NI @ M36 is genuinely separated ---');
+const cumM36 = mc18c.map(run => run.cum[35]).sort((a, b) => a - b);
+const pct18 = p => cumM36[Math.min(cumM36.length - 1, Math.max(0, Math.round(p * (cumM36.length - 1))))];
+const p5 = pct18(0.05), p50 = pct18(0.50), p95 = pct18(0.95);
+console.log('   cum NI @M36 across ' + N18c + ' runs: p5=P' + (p5 / 1e6).toFixed(1) + 'm  p50=P' + (p50 / 1e6).toFixed(1) + 'm  p95=P' + (p95 / 1e6).toFixed(1) + 'm');
+approx(p5 < p50 && p50 < p95 ? 1 : 0, 1, 0, 'p5 < p50 < p95 for cum NI @M36 (strict ordering, i.e. the shock layer is not degenerate)');
+approx((p95 - p5) > 1e6 ? 1 : 0, 1, 0, 'p95-p5 spread of cum NI @M36 exceeds P1m — genuine separation, not near-collapse to a single value (observed spread P' + ((p95 - p5) / 1e6).toFixed(1) + 'm)');
+
+console.log('\n--- TEST 18e: COMPOSITION WITH NEW ENGINE FEATURES (annualFeeOn, paySegMix0End) — MC shocks compose cleanly ---');
+// DEFAULTS already carries annualFeeOn:true and a live paySegMix0End drift (Milestone 8); this
+// proves 500 MC runs (the cockpit's actual N) at those DEFAULTS produce fully finite, well-formed
+// output for every published array the cockpit reads off a run, not just cum/unitLoss/netActive.
+const mc18e = monteCarlo(DEFAULTS, 500, 42);
+approx(DEFAULTS.annualFeeOn === true ? 1 : 0, 1, 0, 'sanity: DEFAULTS.annualFeeOn is true for this composition check (fee revenue is live)');
+let badRuns18e = 0;
+mc18e.forEach(run => {
+  for (const k of Object.keys(run)) {
+    const v = run[k];
+    if (Array.isArray(v) && v.some(x => typeof x === 'number' && !Number.isFinite(x))) { badRuns18e++; break; }
+  }
+});
+approx(badRuns18e, 0, 0, 'all 500 monteCarlo runs at current DEFAULTS (annualFeeOn:true, live paySegMix0End) produce fully finite output on every published array');
+console.log('   500-run cockpit-equivalent MC at DEFAULTS: 0/' + mc18e.length + ' runs contained a non-finite value');
 
 console.log('\n'+(fails===0?'ALL CHECKS PASSED':fails+' CHECK(S) FAILED'));
 process.exit(fails?1:0);

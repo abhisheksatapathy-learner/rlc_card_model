@@ -13,6 +13,10 @@ Checks:
   4. JS and Python engines agree on EVERY array output (full-array parity), and
      expose an identical set of array-valued keys
   5. data/js_reference.json is not stale (matches live JS output)
+  6. JS monteCarlo() (src/model.js) and Python run_monte_carlo() (src/stochastic_v5.py)
+     agree STATISTICALLY (aggregate mean/percentiles across independent runs) — the two
+     engines use different PRNGs (mulberry32 vs numpy default_rng) so bit-identical
+     comparison is impossible by construction; see CHECK 6 below for the exact method.
 
 Usage:  python3 tests/check_consistency.py   (use `python` on this Windows box)
 """
@@ -217,7 +221,8 @@ print("\n=== CHECK 4: JS and Python engines agree (full-array parity) ===")
 from engine_v5 import simulate, load_params, load_curves  # noqa: E402
 
 J_arr, J_be = js_outputs()
-r = simulate(load_params(), load_curves())
+P_params, C_curves = load_params(), load_curves()
+r = simulate(P_params, C_curves)
 P_arr = {k: v for k, v in r.items() if isinstance(v, (list, tuple, np.ndarray))}
 
 # 4a. The two engines must expose the SAME set of array-valued outputs (minus any
@@ -279,6 +284,126 @@ check(not missing_s and not extra_s and not scalar_bad,
       + (f" — missing from reference: {sorted(missing_s)}" if missing_s else "")
       + (f" — stale/orphan keys in reference: {sorted(extra_s)}" if extra_s else "")
       + (f" — reference is STALE, run `node build/regen_reference.js`: {scalar_bad}" if scalar_bad else ""))
+
+print("\n=== CHECK 6: JS monteCarlo() vs Python run_monte_carlo() agree STATISTICALLY ===")
+# The JS Monte Carlo (src/model.js monteCarlo, seeded mulberry32 PRNG) and the Python Monte
+# Carlo (src/stochastic_v5.py run_monte_carlo, numpy default_rng) apply the SAME perturbation
+# formulas (lognormal sigma=0.25 loss mult, AR(1) phi=0.6/sigma=0.05 clipped [0.7,1.3] demand
+# path, normal sigma=0.06 dq shift, lognormal sigma=0.15 churn mult) but draw from genuinely
+# different, independent random-number streams. Bit-identical or even run-by-run comparison is
+# therefore IMPOSSIBLE by construction and would be a meaningless test to write — two different
+# PRNGs seeded the same way do not produce the same sequence. The only meaningful comparison is
+# STATISTICAL: do the two independent implementations converge on the same underlying
+# distribution of outcomes?
+#
+# Method: run N=500 simulations in each engine (chosen as a runtime/precision tradeoff — 1000
+# Python sims alone take ~27s on this box per src/stochastic_v5.py's own smoke test; 500 keeps
+# this check well under the ~15s mark while still giving a standard error on the mean of
+# std/sqrt(500) ~ 4.5% of the std deviation, tight enough to catch a real implementation
+# divergence such as a wrong sign or a missing/dropped shock term). No hypothesis-testing
+# library (e.g. scipy) is added as a dependency — the checks below use only numpy, computing a
+# pooled standard-error-based tolerance from first principles (a normal approximation to the
+# sampling distribution of a mean/proportion, which is standard and does not require scipy to
+# justify or compute).
+#
+# KNOWN LIMITATION — asymmetric catch rate (reviewer-identified, disclosed rather than fixed,
+# since a genuinely tighter check would need a much larger N and materially slower runtime for
+# a subtlety this check was never designed to resolve): the K=4 pooled-SE band is self-scaling
+# to this repo's high underlying variance and is near-certain to catch GROSS bugs — a wrong
+# sign, a swapped/dropped shock term, a units mistake — because those shift the mean by many
+# standard errors. It has much less power against a moderate PARAMETER-level miscalibration: a
+# lognormal sigma typo of 0.25->0.35, for example, would only shift the mean by roughly 3%,
+# comfortably inside a band that is roughly 38% of the mean at N=500. Do not read a CHECK 6 PASS
+# as proof the two engines' shock PARAMETERS (the sigma=0.25/0.06/0.15, phi=0.6 constants, each
+# hardcoded separately in src/model.js and src/stochastic_v5.py — there is no shared-source-of-
+# truth check pinning them equal, unlike DEFAULTS itself which CHECK 1 does pin) are identical
+# to the last digit. CHECK 6 proves the two independent RUNTIME IMPLEMENTATIONS converge on
+# statistically consistent aggregate behavior and catches a GROSS divergence between them; it is
+# not a substitute for a source-level parameter-equality check (which does not currently exist
+# for these hardcoded constants, and is a legitimate residual gap — see the milestone doc).
+#
+# Metrics compared, chosen to mirror the model's actual go/no-go stochastic questions (see
+# stochastic_v5.py's own printed summary): cumulative NI at M36 (mean, and p5/p50/p95 band
+# overlap), peak drawdown (mean), and P(breakeven <= 24 months) (a proportion).
+#
+# Tolerance: for the two means (cum NI @M36, peak drawdown), PASS if
+#   |mean_JS - mean_PY| <= K * sqrt(se_JS^2 + se_PY^2),  K = 4
+# i.e. the two independent sample means may differ by up to 4 pooled standard errors before
+# being flagged — a normal-approximation band that is wide enough to absorb ordinary N=500
+# sampling noise (avoiding test flakiness) while still catching a bug-sized divergence, since a
+# genuine formula/sign/parameter error would be expected to shift the mean by many multiples of
+# a single standard error, not a fraction of one. For P(breakeven<=24mo), the same K=4 pooled
+# binomial-proportion standard error is used, with an absolute floor of 5 percentage points
+# (since observed breakeven probabilities here are low/near-zero, a pure SE-based band can
+# collapse to near-zero width and become spuriously strict). For the percentile band (p5/p50/
+# p95 of cum NI @M36), PASS if each engine's median falls inside the other engine's [p5,p95]
+# band — a weaker, distribution-shape-level check (not just a location check).
+# N6=500, K6=4 (defined below) are coupled: standard error shrinks as 1/sqrt(N), so if N6 is
+# materially increased in the future (e.g. to tighten the asymmetric-catch-rate limitation noted
+# above), K6 must be reconsidered too — a larger N with the SAME K6=4 tightens the pooled-SE
+# band and risks turning ordinary independent-RNG sampling differences into a spurious failure,
+# not a real divergence. K6 was not derived from N6 formulaically; it was chosen empirically
+# against this repo's observed variance at N6=500 (see the method comment above) and should be
+# re-validated (rerun a few times, confirm no flakiness), not just algebraically rescaled, if N6
+# changes.
+N6, seed_js6, seed_py6 = 500, 4242, 4242
+js6_code = ('const {monteCarlo,DEFAULTS}=require(process.argv[1]);'
+            'const N=parseInt(process.argv[2]),seed=parseInt(process.argv[3]);'
+            'const runs=monteCarlo(DEFAULTS,N,seed);'
+            'const out=runs.map(r=>{const cum=r.cum;let be=-1;'
+            'for(let i=0;i<cum.length;i++){if(cum[i]>0){be=i+1;break;}}'
+            'return {cum36:cum[cum.length-1],peakDD:Math.min(...cum),be:be};});'
+            'process.stdout.write(JSON.stringify(out));')
+_res6 = subprocess.run(["node", "-e", js6_code, str(ROOT / "src" / "model.js"), str(N6), str(seed_js6)],
+                        capture_output=True, text=True, check=True)
+js6_runs = json.loads(_res6.stdout)
+js6_cum36 = np.array([x["cum36"] for x in js6_runs]) / 1e6      # -> millions of pesos, matches Python's units
+js6_peakdd = np.array([x["peakDD"] for x in js6_runs]) / 1e6
+js6_be = np.array([x["be"] for x in js6_runs])
+
+from stochastic_v5 import run_monte_carlo  # noqa: E402
+_py6 = run_monte_carlo(P_params, C_curves, n=N6, seed=seed_py6)["summary"]
+py6_cum36 = _py6["cum_ni_m36_mn"].to_numpy()
+py6_peakdd = _py6["peak_dd_mn"].to_numpy()
+py6_be = _py6["cum_be"].to_numpy()
+
+K6 = 4.0
+
+
+def _mean_se_check(a, b, label, unit="m PHP"):
+    ma, mb = float(np.mean(a)), float(np.mean(b))
+    sea, seb = float(np.std(a, ddof=1) / np.sqrt(len(a))), float(np.std(b, ddof=1) / np.sqrt(len(b)))
+    band = K6 * np.sqrt(sea ** 2 + seb ** 2)
+    diff = abs(ma - mb)
+    check(diff <= band,
+          f"{label}: JS mean={ma:.2f}{unit} (se={sea:.2f}) vs Python mean={mb:.2f}{unit} (se={seb:.2f}) "
+          f"— |diff|={diff:.2f} vs {K6:g}-sigma pooled band {band:.2f}")
+
+
+_mean_se_check(js6_cum36, py6_cum36, "cum NI @M36")
+_mean_se_check(js6_peakdd, py6_peakdd, "peak drawdown")
+
+js6_p5, js6_p50, js6_p95 = np.percentile(js6_cum36, [5, 50, 95])
+py6_p5, py6_p50, py6_p95 = np.percentile(py6_cum36, [5, 50, 95])
+print(f"   cum NI @M36 (P{'m'}): JS  p5={js6_p5:.1f} p50={js6_p50:.1f} p95={js6_p95:.1f}")
+print(f"   cum NI @M36 (P{'m'}): PY  p5={py6_p5:.1f} p50={py6_p50:.1f} p95={py6_p95:.1f}")
+check(js6_p5 <= py6_p50 <= js6_p95,
+      f"Python median cum NI @M36 ({py6_p50:.1f}m) falls inside JS's [p5,p95] band [{js6_p5:.1f},{js6_p95:.1f}]m")
+check(py6_p5 <= js6_p50 <= py6_p95,
+      f"JS median cum NI @M36 ({js6_p50:.1f}m) falls inside Python's [p5,p95] band [{py6_p5:.1f},{py6_p95:.1f}]m")
+
+be_ok_js = (js6_be > 0) & (js6_be <= 24)
+be_ok_py = (py6_be > 0) & (py6_be <= 24)
+p_js, p_py = float(be_ok_js.mean()), float(be_ok_py.mean())
+se_js = np.sqrt(max(p_js * (1 - p_js), 1e-9) / N6)
+se_py = np.sqrt(max(p_py * (1 - p_py), 1e-9) / N6)
+band_be = max(0.05, K6 * np.sqrt(se_js ** 2 + se_py ** 2))
+check(abs(p_js - p_py) <= band_be,
+      f"P(breakeven<=24mo): JS={p_js:.1%} vs Python={p_py:.1%} — |diff|={abs(p_js - p_py):.1%} "
+      f"vs {K6:g}-sigma pooled band (floor 5pp) {band_be:.1%}")
+
+print(f"   {N6} JS runs (seed={seed_js6}) vs {N6} Python runs (seed={seed_py6}) — different PRNGs, "
+      f"same perturbation formulas; comparison is statistical only, by design.")
 
 print()
 print("ALL CONSISTENCY CHECKS PASSED" if not fails else f"{len(fails)} CHECK(S) FAILED")
